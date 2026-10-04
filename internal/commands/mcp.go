@@ -93,7 +93,7 @@ func MCPAdd(s Streams, projectDir string, global bool, name string, rest, env, e
 	// The declaration bakes into the image (docker history shows it), like
 	// [env] values — the disclosure keeps argv/query secrets a known edge,
 	// never a surprise. Tokens ride env NAMES + env_from_host instead.
-	fmt.Fprintf(s.Err, "byre: the declaration bakes into the image — keep secrets out of the %s; tokens ride --env names + env_from_host\n",
+	fmt.Fprintf(s.Err, "byre: the declaration is written into the image — keep secrets out of the %s; name tokens with --env/--bearer and set their values under Env vars in `byre config` or with `byre credentials set`\n",
 		map[bool]string{true: "url", false: "command"}[m.Remote()])
 	fmt.Fprintln(s.Err, "byre: `byre status` shows the effective set and delivery; applies on the next develop.")
 	return nil

@@ -77,9 +77,13 @@ func (m model) viewText() string {
 		title += dimStyle.Render("  (" + key + ")") // keep the TOML key discoverable
 	}
 	title += dimStyle.Render("  ·  " + m.title) // crumb, hand-built around the key hint
+	sub := "(one per line)"
+	if e := fieldExplain(m.textField); e != "" {
+		sub = e + " (one per line)"
+	}
 	return fmt.Sprintf("%s\n%s\n\n%s\n\n%s\n",
 		title,
-		dimStyle.Render("(one per line)"),
+		dimStyle.Render(sub),
 		m.ta.View(),
 		helpLine("^s", "accept + save", "esc", "cancel"))
 }

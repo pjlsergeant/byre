@@ -31,10 +31,11 @@ type fieldInfo struct {
 	// no add row, no row menu. Skill files is the case -- a skill's payload
 	// is the skill's, and the way to change it is to fork the skill.
 	readOnly bool
-	// explain is one line under the screen's title saying what the screen IS.
-	// Only where the label alone does not carry it: "Ports" and "Packages"
-	// need no gloss, "Build files" is meaningless without one. Kept short --
-	// it shares a line budget with the rows.
+	// explain is one line under the screen's title saying what the screen IS
+	// (list screens and raw text blocks alike). Only where the label alone
+	// does not carry it: "Ports" and "Packages" need no gloss, "Build files"
+	// is meaningless without one. Kept short -- it shares a line budget with
+	// the rows.
 	explain string
 }
 
@@ -52,9 +53,9 @@ var fieldInfos = map[fieldID]fieldInfo{
 	fFiles: {label: "Build files", kind: kindList, item: "Build file", noun: "file",
 		explain: "stages a project file into the build, so a Dockerfile line can read it"},
 	fSkillFiles: {label: "Skill files", kind: kindList, item: "Skill file", noun: "file", readOnly: true,
-		explain: "read-only — what your skills bake into the image; fork a skill to change it"},
+		explain: "read-only — what your skills put into the image; fork a skill to change it"},
 	fEnv: {label: "Env vars", kind: kindList, item: "Env var", noun: "var",
-		explain: "variables in the box: a literal value, or one passed through from the host"},
+		explain: "box variables: a literal, a host value, or an encrypted credential"},
 	fEgress: {label: "Egress", kind: kindList, item: "Egress host", noun: "host",
 		explain: "hosts this box may reach when a firewall skill is on"},
 	fMounts: {label: "Extra mounts", kind: kindList, item: "Extra mount", noun: "mount"},
@@ -67,17 +68,20 @@ var fieldInfos = map[fieldID]fieldInfo{
 		explain: "standing instructions folded into the agent's context at every launch"},
 	fVolumes: {label: "Volumes", kind: kindList, item: "Volume", noun: "volume",
 		explain: "named storage that survives rebuilds — skills declare most of them"},
-	fVolumeData:      {label: "Volume data"},
-	fRunArgs:         {label: "Run args", kind: kindText, tomlKey: "run_args"},
-	fDockerfilePre:   {label: "Dockerfile before", kind: kindText, tomlKey: "dockerfile_pre"},
-	fDockerfilePost:  {label: "Dockerfile after", kind: kindText, tomlKey: "dockerfile_post"},
+	fVolumeData: {label: "Volume data"},
+	fRunArgs: {label: "Docker run flags", kind: kindText, tomlKey: "run_args",
+		explain: "extra flags for docker/podman run"},
+	fDockerfilePre: {label: "Dockerfile at start", kind: kindText, tomlKey: "dockerfile_pre",
+		explain: "run right after FROM, before byre's own setup and the skills"},
+	fDockerfilePost: {label: "Dockerfile at end", kind: kindText, tomlKey: "dockerfile_post",
+		explain: "run after the skills and packages, still as root"},
 	fSkills:          {label: "Skills"},
-	fWorktreeSibling: {label: "Worktree loc"},
+	fWorktreeSibling: {label: "Worktree location"},
 	fWorktreeBase:    {label: "Base path"},
 	fExtends:         {label: "Extends"},
 	fSkipQuestions:   {label: "Skip questions"},
-	fSeedPrefs:       {label: "Seed prefs"},
-	fSharedAuth:      {label: "Shared creds"},
+	fSeedPrefs:       {label: "Copy agent settings"},
+	fSharedAuth:      {label: "Shared login"},
 	fSources: {label: "Package sources", kind: kindList, item: "Package source", noun: "hint", readOnly: true,
 		explain: "read-only — where a named package installs from; `byre preset apply` writes it"},
 }

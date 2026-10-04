@@ -34,7 +34,7 @@
 # (observed live 2026-07-16), so models.dev is functional egress, not
 # telemetry.
 
-description = "The OpenCode agent (multi-provider); login persists per project. EXPERIMENTAL: Claude Pro/Max login flow not yet verified from a live box (the installer path is exercised by the agent-contract tier, 2026-07-17)."
+description = "The OpenCode agent (multi-provider); login persists per project. EXPERIMENTAL: the Claude Pro/Max login has not been verified in a live box."
 
 [build]
 # jq: the MCP launch wrapper builds OPENCODE_CONFIG_CONTENT from the baked

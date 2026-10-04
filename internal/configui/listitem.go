@@ -2068,7 +2068,7 @@ func (m model) itemNotes() []string {
 				notes = append(notes, "text — ^e edits in $EDITOR")
 			}
 		} else {
-			notes = append(notes, "file: read at bake; machine-local (won't ride a preset — inline text does)")
+			notes = append(notes, "file: read when the image is built; machine-local (won't ride a preset — inline text does)")
 		}
 		return notes
 	}
@@ -2231,5 +2231,5 @@ func readOnlyFieldNote(f fieldID) string {
 	if f == fSources {
 		return "read-only — [sources] hints are recorded by `byre preset apply` when you accept a preset's packages; ^e edits the file by hand"
 	}
-	return "read-only — a skill's payload is the skill's; fork the skill (byre skill fork <id> <new-id>) to change what it bakes in"
+	return "read-only — a skill's payload is the skill's; fork the skill (byre skill fork <id> <new-id>) to change what it puts in the image"
 }

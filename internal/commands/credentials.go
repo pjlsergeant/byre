@@ -224,7 +224,7 @@ func unlockOneByPrompt(s Streams, g config.CredentialFile, groups []config.Crede
 // longer opens them, then setting them again (the same "re-set the values under
 // a new identity" the rekey notice speaks of).
 func refuseAfterAttempts(g config.CredentialFile) error {
-	return fmt.Errorf("credentials: wrong passphrase for %s after %d attempts — nothing was launched. `byre credentials rekey` cannot help here: it asks for this same passphrase first. If it is lost these values cannot be recovered — take the rows out (byre credentials unset %s), delete that file's [credentials] block, and set them again under a new identity. To launch without these rows: --credentials=skip",
+	return fmt.Errorf("credentials: wrong passphrase for %s after %d attempts — nothing was launched. `byre credentials rekey` cannot help here: it asks for this same passphrase first. If it is lost these values cannot be recovered — take the rows out (byre credentials unset %s), delete that file's [credentials] section by hand, and set them again under a new passphrase. To launch without these rows: --credentials=skip",
 		credentialAttribution(g), credPassphraseAttempts, g.Rows[0].Key)
 }
 

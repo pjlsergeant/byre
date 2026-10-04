@@ -292,10 +292,10 @@ func volEngines(rows []VolumeStatus) int {
 
 func volDescription(v VolumeStatus) string {
 	if v.Orphan {
-		return "machine-scoped, ORPHANED — still on disk but no enabled skill declares it (e.g. shared-auth was disabled). Clearing deletes the shared data (a shared agent login: logged out everywhere)."
+		return "machine-scoped, ORPHANED — still on disk but no enabled skill declares it (e.g. its shared-login skill was turned off). Clearing deletes the shared data (a shared agent login: logged out everywhere)."
 	}
 	if v.Machine {
-		return "machine-scoped — ONE volume shared by all your projects (ADR 0017). Clearing it affects every project (e.g. a shared agent login: clearing = logging out everywhere)."
+		return "machine-scoped — ONE volume shared by all your projects. Clearing it affects every project (e.g. a shared agent login: clearing = logging out everywhere)."
 	}
 	switch v.Role {
 	case "state":

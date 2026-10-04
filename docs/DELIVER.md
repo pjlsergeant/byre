@@ -1,4 +1,4 @@
-# Getting files into the box: `byre deliver`
+# Files in and out of the box: `byre deliver` and `byre grab`
 
 Your agent is boxed. That's the point -- but sometimes *you* are holding
 the thing it needs: a screenshot of the bug, a PDF spec, a CSV someone
@@ -12,7 +12,8 @@ $ byre deliver report.pdf
 byre: path copied to clipboard
 ```
 
-Cmd-V into the agent and keep talking.
+Paste it into the agent and keep talking. `--no-clip` leaves your
+clipboard alone; the path still prints.
 
 ## The flows
 
@@ -52,9 +53,11 @@ else and the line updates in place. **Ctrl-V** reads the clipboard
 directly -- file references are delivered as those files, an image
 lands as `/inbox/clipboard-<timestamp>.png` (extension matches what
 your clipboard actually holds), text as `clipboard-<timestamp>.txt`.
-Cmd-V works too for text and copied files (for an image-only clipboard
-the terminal sends nothing on Cmd-V -- which is why the prompt steers
-you to Ctrl-V when it sees an image). You can also **drag a file from
+Ctrl-V is the key that triggers the delivery; Cmd-V then pastes the
+returned path into your agent. (Cmd-V at this prompt also works for
+text and copied files, but for an image-only clipboard the terminal
+sends nothing on Cmd-V -- which is why the prompt steers you to Ctrl-V
+when it sees an image.) You can also **drag a file from
 Finder onto the window**: byre names every host path and asks before opening
 and delivering it. The delivery confirmation tells you what shipped -- kind and size, never the
 content:
@@ -95,9 +98,9 @@ includes everyone's (the error tells you when sessions were hidden).
 **Exit codes are script-trustworthy:** 0 means bytes landed. Every
 nothing-was-delivered outcome is nonzero — cancelling the picker or the
 paste prompt, an empty paste, an ambiguous box set with no terminal —
-exit 1, alongside ordinary errors (2 stays usage; `--boxes` uses 4 for a
-partial pool, see Remote delivery; 70 is a byre crash, never a delivery
-outcome). The whole contract, byre-wide, is published at
+exit 1, alongside ordinary errors (2 stays usage; 4 is used only by
+byre's own internal box listing for remote delivery; 70 is a byre crash,
+never a delivery outcome). The whole contract, byre-wide, is published at
 [/docs/commands/#exit-codes](https://getbyre.com/docs/commands/#exit-codes),
 generated from these same constants.
 
@@ -132,8 +135,7 @@ Delivered files live at `/inbox` inside the box, owned by the dev user;
 the agent is told files from you appear there. The inbox dies with the
 box -- it's a hand-off point, not storage; if the box is rebuilt,
 deliver again (it's one command). Deliveries never land in `/workspace`,
-so your repo stays clean. Boxes built before this feature don't have an
-`/inbox`; rebuild with `byre develop`.
+so your repo stays clean.
 
 ## Getting files back out: `byre grab`
 
@@ -190,7 +192,7 @@ the applet stub's own filename convention -- Apple's word, not ours), it's
 assembled on your machine by macOS's own `osacompile` (nothing prebuilt,
 so no signing or notarization is ever involved), and re-running
 `--install-app` regenerates it -- do that if you move the byre binary.
-`--box <id>` bakes a fixed target box in. First use triggers macOS's
+`--box <id>` builds a fixed target box into the app. First use triggers macOS's
 one-time permission prompts. To uninstall, delete the printed paths.
 
 Remote and named installs share the same command:
@@ -236,7 +238,7 @@ you pick from the usual list (`--box <id-or-prefix>` picks up front and
 saves a connection). The files ride a single ssh exec as one stream.
 Authentication is your own ssh -- keys, agents, `~/.ssh/config` all
 apply -- so expect one auth prompt per connection: two interactively
-(list, then deliver), one with `--box` baked.
+(list, then deliver), one with `--box` set at install.
 
 Wrinkles:
 

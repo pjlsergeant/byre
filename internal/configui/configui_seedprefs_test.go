@@ -83,7 +83,7 @@ func TestSeedPrefsRowStatesPerishability(t *testing.T) {
 	m := newModel("t", "/x", config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
 	m.width = 200 // the explainer is what's under test, not the clip
 	out := m.View()
-	if !strings.Contains(out, "Seed prefs") {
+	if !strings.Contains(out, "Copy agent settings") {
 		t.Fatalf("seed_prefs has no row in the form:\n%s", out)
 	}
 	if !strings.Contains(out, "CREATED") || !strings.Contains(out, "existing one is left alone") {

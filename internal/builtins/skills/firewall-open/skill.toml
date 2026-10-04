@@ -32,7 +32,7 @@
 # skill: Debian's curl doesn't pull the trust store, so on a bare base
 # (template = "none") HTTPS diagnostics would fail TLS verification (77)
 # against reachable hosts.
-description = "Open egress with the config's !host closures dropped (open-denylist posture)."
+description = "Open network, except the hosts you block with !host entries."
 
 [build]
 apt = ["iptables", "netcat-openbsd", "iputils-ping", "traceroute", "bind9-dnsutils", "curl", "ca-certificates", "telnet"]

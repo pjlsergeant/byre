@@ -78,7 +78,7 @@ func ClaudeSkillAdd(s Streams, projectDir string, global bool, name, dir string)
 	if err := addNamedDecl(s, projectDir, global, claudeSkillVerbs, name, cs); err != nil {
 		return err
 	}
-	fmt.Fprintf(s.Err, "byre: the directory bakes into the image at the next develop — edits to %s apply on rebuild\n", dir)
+	fmt.Fprintf(s.Err, "byre: the directory is copied into the image at the next develop — edits to %s apply on rebuild\n", dir)
 	fmt.Fprintln(s.Err, "byre: `byre status` shows the effective set and delivery.")
 	return nil
 }

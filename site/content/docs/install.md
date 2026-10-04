@@ -1,40 +1,72 @@
 ---
 title: Install
 weight: 10
-description: go install, curl, Homebrew, or build from source
+description: Homebrew, the install script, go install, or build from source
 ---
 
-**⚠️ byre is a young project. I spend all day, every day inside it, for literally all of my work. All the major planned features have been added, so the interface should be pretty stable at this point.**
+**byre is young.** Its author uses it for all of their own daily work,
+and the major features are in, so the interface should be stable; but
+some edges are still rough, and it's worth knowing which before you
+lean on it:
 
-byre is a single Go binary. With Go 1.27.1+ on your machine:
+- **Gemini and OpenCode are experimental.** Their login flows haven't
+  been verified from a live box yet. Claude Code, Codex and Grok are the
+  well-trodden agents.
+- **Rootless Docker is treated as rootful Docker.** byre detects
+  rootless *Podman* and handles it, but not rootless Docker, so file
+  ownership there may not come out as you expect.
+- **Debian-based images only.** Templates and base images must be
+  Debian or Ubuntu derived (byre installs with `apt`).
+- **Linux desktop extras are untested.** The `byre deliver` drag-and-drop
+  launcher and pickers are verified on macOS; on Linux, use the terminal
+  flows.
 
-```sh
-go install github.com/pjlsergeant/byre/cmd/byre@latest
-```
+## Before you install
 
-(that puts `byre` in `$(go env GOPATH)/bin` -- make sure it's on your PATH).
-Or, no Go toolchain needed, a download of the latest release binary,
-verified against the release's `checksums.txt` (this catches a corrupted
-download, not a compromised release -- the checksums ship from the same
-GitHub release as the binary):
+You need Docker or Podman installed and running on the host: Docker
+Desktop or Podman on macOS; Docker Engine or Podman on Linux.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/pjlsergeant/byre/main/install.sh | sh
-```
+## Install
 
-Or on macOS, via Homebrew:
+On macOS, with Homebrew:
 
 ```sh
 brew install --cask pjlsergeant/tap/byre
 ```
 
-Or build from a checkout:
+On Linux, or on macOS without Homebrew, the install script downloads
+the latest release binary and checks it against the release's
+`checksums.txt`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/pjlsergeant/byre/main/install.sh | sh
+```
+
+That check catches a corrupted download, not a compromised release:
+the checksums come from the same GitHub release as the binary, so a
+release is exactly as trustworthy as the GitHub account that publishes
+it. Releases are not signed.
+
+With Go 1.27.1 or newer:
+
+```sh
+go install github.com/pjlsergeant/byre/cmd/byre@latest
+```
+
+That puts `byre` in `$(go env GOPATH)/bin` -- make sure it's on your
+PATH. Or build from a checkout of the repository:
 
 ```sh
 go build -o ~/bin/byre ./cmd/byre
 ```
 
-You need Docker (or Podman) running on the host.
+Check it worked:
+
+```sh
+byre version
+```
+
+Next: the [Quickstart](/docs/quickstart/).
 
 ## Pinning a version
 
@@ -43,7 +75,7 @@ change that:
 
 ```sh
 # a specific release instead of the latest
-curl -fsSL https://raw.githubusercontent.com/pjlsergeant/byre/main/install.sh | BYRE_VERSION=v1.4.0 sh
+curl -fsSL https://raw.githubusercontent.com/pjlsergeant/byre/main/install.sh | BYRE_VERSION=v1.12.0 sh
 
 # somewhere other than /usr/local/bin (or ~/.local/bin when that is not writable)
 curl -fsSL https://raw.githubusercontent.com/pjlsergeant/byre/main/install.sh | BYRE_INSTALL_DIR=~/bin sh
@@ -58,9 +90,10 @@ you are running.
 
 ## Platform
 
-Linux and macOS, over Docker or Podman -- rootful, plus rootless **Podman**
-4.3+, which byre detects and runs under `--userns=keep-id`. Rootless
-*Docker* is not detected as rootless: byre gives it the rootful treatment,
-so that is the identity story you get there. byre bakes a dev identity into
-the image so the agent runs unprivileged as you and files land correctly
-owned. Debian-derived base images only.
+Linux and macOS, over Docker or Podman -- rootful, plus rootless
+**Podman** 4.3+, which byre detects and runs under `--userns=keep-id`.
+Rootless *Docker* is not detected as rootless: byre gives it the rootful
+treatment, so that is the identity story you get there. byre builds a
+dev user matching your user id into the image, so the agent runs
+unprivileged as you and files land owned by you. Debian-derived base
+images only.

@@ -148,10 +148,10 @@ func onboardIfNeeded(s Streams, projectDir string, paths project.Paths, flagTemp
 			}
 			fmt.Fprintln(s.Err, "byre: configuring from your defaults without asking (defaults.skip_questions in ~/.byre/default.config).")
 			if companion != "" {
-				fmt.Fprintf(s.Err, "byre: shared credentials enabled for %s via %s — your stored answer.\n", defA, companion)
+				fmt.Fprintf(s.Err, "byre: shared login enabled for %s via %s — your stored answer.\n", defA, companion)
 			}
 			if stale != "" {
-				fmt.Fprintf(s.Err, "byre: %s — shared credentials NOT enabled for %s; run `byre config --global` or re-onboard a project to answer again.\n", stale, defA)
+				fmt.Fprintf(s.Err, "byre: %s — shared login NOT enabled for %s; run `byre config --global` or re-onboard a project to answer again.\n", stale, defA)
 			}
 			return false, writeAndReport(s.Err, cfgPath, defT, defA, optedSkills(companion, companion != ""))
 		}
@@ -245,7 +245,7 @@ func onboardIfNeeded(s Streams, projectDir string, paths project.Paths, flagTemp
 			c, n := skills.SharedAuthCompanion(cat, a)
 			switch {
 			case n == 0:
-				return false, fmt.Errorf("--shared-auth: %s has no ready shared-auth companion skill", config.OrNone(a))
+				return false, fmt.Errorf("--shared-auth: %s has no shared-login skill ready to offer", config.OrNone(a))
 			case n > 1:
 				// Several claim the pairing and byre picks between rivals for
 				// nobody -- least of all for a credential grant. Name them, and
@@ -254,7 +254,7 @@ func onboardIfNeeded(s Streams, projectDir string, paths project.Paths, flagTemp
 				for _, cl := range skills.SharedAuthClaimants(cat, a) {
 					names = append(names, cl.Name)
 				}
-				return false, fmt.Errorf("--shared-auth: %d skills claim to be %s's shared-auth companion (%s) — byre won't choose between them; disable all but one, or drop --shared-auth and pick at the prompt", n, config.OrNone(a), strings.Join(names, ", "))
+				return false, fmt.Errorf("--shared-auth: %d skills offer a shared login for %s (%s) — byre won't choose between them; turn off all but one, or drop --shared-auth and pick at the prompt", n, config.OrNone(a), strings.Join(names, ", "))
 			}
 			companion, sharedAuth = c, true
 		}

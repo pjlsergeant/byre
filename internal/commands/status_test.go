@@ -403,7 +403,7 @@ func TestRenderStatusArtifactShadowsDegradeDelivery(t *testing.T) {
 	if strings.Count(out, "a project files entry overwrites") != 3 {
 		t.Errorf("all three artifact-backed delivery lines must degrade:\n%s", out)
 	}
-	if strings.Contains(out, "the agent session receives") || strings.Contains(out, "injects the baked text") {
+	if strings.Contains(out, "the agent session receives") || strings.Contains(out, "the agent command injects") {
 		t.Errorf("no delivery line may keep asserting over a shadowed artifact:\n%s", out)
 	}
 }
@@ -440,7 +440,7 @@ func TestRenderStatusNoReservedOverrideNoHedge(t *testing.T) {
 	if strings.Contains(out, "Reserved env") || strings.Contains(out, "Env:") {
 		t.Errorf("no reserved/env rows without content:\n%s", out)
 	}
-	if !strings.Contains(out, "the agent command injects the baked text") {
+	if !strings.Contains(out, "the agent command injects") {
 		t.Errorf("context delivery must assert normally with no override:\n%s", out)
 	}
 }
@@ -1158,7 +1158,7 @@ func TestRenderStatusContextDelivery(t *testing.T) {
 	if !strings.Contains(out, "conventions  (file: ~/notes/conv.md)") {
 		t.Errorf("file row wrong:\n%s", out)
 	}
-	if !strings.Contains(out, "the agent command injects the baked text (/etc/byre/agent-context.md") {
+	if !strings.Contains(out, "the agent command injects") || !strings.Contains(out, "/etc/byre/agent-context.md") {
 		t.Errorf("inject verdict wrong:\n%s", out)
 	}
 

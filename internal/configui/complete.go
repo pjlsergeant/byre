@@ -65,7 +65,7 @@ func (m model) onEditorClosed(err error) model {
 	}
 	cfg, perr := config.ParseFile(m.filePath, m.followFile)
 	if perr != nil {
-		m.errMsg = "file has an error after editing (fix it and ctrl+e again): " + perr.Error()
+		m.errMsg = "file has an error after editing (fix it and press ^e again): " + perr.Error()
 		return m
 	}
 	m = m.loadConfig(cfg)
@@ -153,7 +153,7 @@ func (m model) save() model {
 	// the resolver will refuse. The layer editor has no template picker, so
 	// a hand-written key can only be repaired via ^e — say so.
 	if m.target == TargetLayer && cfg.Template != "" {
-		m.errMsg = "template is not allowed in a layer file (shape selection belongs to the project config) — remove it via ctrl+e"
+		m.errMsg = "template is not allowed in a layer file (shape selection belongs to the project config) — remove it in $EDITOR (^e)"
 		m.status = ""
 		return m
 	}

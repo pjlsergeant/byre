@@ -387,7 +387,7 @@ trap 'restore_shared_link || echo "byre: Codex login skipped, but the shared cre
 echo ""
 echo "=== byre: Codex login (for the agent and byre-codereview) ==="
 if [ -n "$shared_auth" ]; then
-  echo "Authorize below; stored machine-wide (shared-auth: all your byre projects). Ctrl-C to skip."
+  echo "Authorize below; stored in your shared login, used by every byre project that opts in. Ctrl-C to skip."
 else
   echo "Authorize below; stored per-project, survives rebuilds. Ctrl-C to skip."
 fi

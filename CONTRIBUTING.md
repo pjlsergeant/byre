@@ -9,15 +9,17 @@ drive-by patches.
 
 ## Think you've found a bug?
 
-**Please ask several agents to confirm it against the source before
-filing.** The repo is built to be legible to coding agents -- point
-yours at it, describe what you saw, and have it verify the behavior
-against the actual code paths; a second agent's independent read is
-cheap and catches most misdiagnoses. A report that arrives with "two
-agents traced this to X" plus the legible artifacts --
-`byre version`, `byre status`, the generated Dockerfile
-(`byre dockerfile`) -- usually gets fixed fast. Security-sensitive
-reports go via GitHub security advisories instead (`docs/SECURITY.md`).
+**Open an [issue](https://github.com/pjlsergeant/byre/issues)** saying
+what you did, what you expected and what happened, with the output of
+`byre version`, `byre status`, and the generated Dockerfile
+(`byre dockerfile`) -- skim them first for anything private.
+Security-sensitive reports go via GitHub security advisories instead
+(`docs/SECURITY.md`).
+
+If you can, point a coding agent at the repo too -- it is documented
+deeply enough for one to check the behaviour against the actual code
+paths -- and include what it found. A report that arrives with "an
+agent traced this to X" often gets fixed fast.
 
 ## Want a feature?
 
@@ -86,9 +88,10 @@ one that doesn't was already answered by the reason each entry carries:
   and rejected.** The package manager, typed skill fields, and the
   legibility rows stay; ADR 0048 records the rulings and the guardrails
   that replaced the cuts.
-- **Long cobra `Long` texts are not bloat.** They render the site's
-  commands page via a byte pin -- one source, two surfaces; trimming
-  the help trims the docs.
+- **Long cobra `Long` texts are not bloat.** They are the full
+  `--help` for each command, the one place a user reads its details;
+  the site's commands page renders from the `Short` texts, via a byte
+  pin -- one source, two surfaces.
 - **"There are too many ADRs."** The count follows from the litmus in
   `CLAUDE.md`: a point-in-time decision goes to `docs/adr/` so it stops
   being re-litigated, and the alternative to a written decision is an
@@ -100,6 +103,22 @@ one that doesn't was already answered by the reason each entry carries:
   surface, not the corpus -- one line per decision, the ADR read only
   when a line bears on your change -- and where a line and its ADR
   disagree, the ADR wins and the line is a bug.
+
+## Building, testing, previewing the site
+
+```sh
+go build -o ~/bin/byre ./cmd/byre      # build
+gofmt -l . && go vet ./...             # must be clean
+go test ./...                          # unit tests
+BYRE_TUI_TESTS=1 go test ./...         # also the config-editor tests (need tmux)
+BYRE_DOCKER_TESTS=1 go test ./... -run Integration   # engine tests: a real Docker/Podman
+hugo server -s site                    # preview getbyre.com at localhost:1313
+```
+
+Generated files are regenerated, never hand-edited:
+`go run ./cmd/byre commands-page > site/content/docs/commands.md` and
+`go run ./cmd/byre config-reference-doc > internal/build/config-reference.md`
+(tests fail when either is stale).
 
 `docs/BYRE-DEVELOPMENT.md` describes the dev environment, including how
 byre develops itself in its own box.

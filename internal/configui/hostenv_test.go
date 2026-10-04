@@ -758,18 +758,18 @@ func TestGlobalSkillsScreenDisclosesSharedAuthSuppression(t *testing.T) {
 
 	g := newModel("t", "/tmp/x", cfg, nil, nil, opts, nil, inh, nil, TargetGlobal)
 	view := g.viewSkills()
-	if !strings.Contains(view, "no longer asked about shared credentials") {
+	if !strings.Contains(view, "no longer asked about a shared login") {
 		t.Errorf("the global Skills screen must disclose the suppression:\n%s", view)
 	}
 
 	// Not in a project file: there it is an ordinary grant on one box.
 	p := newModel("t", "/tmp/x", cfg, nil, nil, opts, nil, inh, nil, TargetProject)
-	if pv := p.viewSkills(); strings.Contains(pv, "no longer asked about shared credentials") {
+	if pv := p.viewSkills(); strings.Contains(pv, "no longer asked about a shared login") {
 		t.Errorf("a project file suppresses no question; the note must not appear:\n%s", pv)
 	}
 
 	// And not for a skill that isn't a vouched companion.
-	if strings.Count(view, "no longer asked about shared credentials") != 1 {
+	if strings.Count(view, "no longer asked about a shared login") != 1 {
 		t.Errorf("only the vouched companion earns the note:\n%s", view)
 	}
 }

@@ -131,7 +131,7 @@ func newRootCmd(a app, dir string, s commands.Streams) *cobra.Command {
 		Short: "Run an AI coding agent in a throwaway, project-scoped box.",
 		Long: `byre — run an AI coding agent in a throwaway, project-scoped box.
 
-Run byre in the project directory you want to develop.`,
+Start with 'byre develop' in the project directory you want to work on.`,
 		// byre owns error printing and the exit-code contract (usage = 2,
 		// byre failure = 1, main-goroutine panic = 70, agent/refusal codes
 		// passed through):
@@ -238,7 +238,11 @@ func developCmd(a app, dir string, s commands.Streams) *cobra.Command {
 		Use:   "develop",
 		Short: "Set up and run the project box in the foreground.",
 		Long: `Set up (generate + build the image) and run the project box in the
-foreground. First run onboards the project (creates its host-side config).`,
+foreground. The first run in a project asks a few setup questions and saves
+the answers as the project's config under ~/.byre (never in the project).`,
+		Example: `  byre develop                      # build if needed, then launch the agent
+  byre develop -a codex             # this run only: launch codex instead
+  byre develop --credentials skip   # launch without unlocking credentials`,
 		Args: noArgsU,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var sharedAuthFlag *bool
@@ -262,8 +266,8 @@ foreground. First run onboards the project (creates its host-side config).`,
 	}
 	c.Flags().StringVar(&tmpl, "template", "", `template for a NEW project's config (first run only; "none" to skip)`)
 	c.Flags().StringVarP(&agent, "agent", "a", "", `agent for THIS run: on a configured project, a one-off override (skill enabled for the run, nothing written); on a NEW project, seeds its config ("none" = agentless)`)
-	c.Flags().BoolVar(&sharedAuth, "shared-auth", false, `opt a NEW project's box into the chosen agent's shared credentials without the question (=false declines it; first run only)`)
-	c.Flags().BoolVar(&selfEdit, "self-edit", false, "mount this project's host-side store read-write so the agent can edit its own byre.config — a deliberate grant, applied on the next develop")
+	c.Flags().BoolVar(&sharedAuth, "shared-auth", false, `opt a NEW project's box into the chosen agent's shared login without the question (=false declines it; first run only)`)
+	c.Flags().BoolVar(&selfEdit, "self-edit", false, "mount this project's config read-write into the box so the agent can edit it — a deliberate grant; the agent's edits apply on the next develop")
 	c.Flags().StringVar(&creds, "credentials", "", `how this launch gets credential passphrases: ask (default, prompts per config file), skip (launch deliberately without them), stdin (one passphrase per line)`)
 	return c
 }
@@ -274,8 +278,10 @@ func configCmd(a app, dir string, s commands.Streams) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "config",
 		Short: "Edit this project's config interactively.",
-		Long: `Open the interactive editor for this project's host-side config
-(~/.byre/projects/<id>/byre.config). Raw fields are shown, not edited.`,
+		Long: `Open the interactive editor for this project's config, stored at
+~/.byre/projects/<id>/byre.config (outside the project). The raw blocks
+(Docker run flags, Dockerfile lines) are edited here too; ^s saves, and ^e
+opens the whole file in $EDITOR.`,
 		Args: noArgsU,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.config(s, dir, global, layer)
@@ -289,9 +295,25 @@ func configCmd(a app, dir string, s commands.Streams) *cobra.Command {
 func dockerfileCmd(a app, dir string, s commands.Streams) *cobra.Command {
 	return &cobra.Command{
 		Use:   "dockerfile",
-		Short: "Print the generated Dockerfile for this directory.",
-		Long:  `Print the Dockerfile byre would build for this directory. Side-effect-free.`,
-		Args:  noArgsU,
+		Short: "Print the generated Dockerfile for this project.",
+		Long: `Print the Dockerfile byre would build for this project. Side-effect-free.
+
+The Dockerfile COPYs files byre stages next to it, so it does not build on its
+own. After any 'byre develop', the full build context is in
+~/.byre/projects/<id>/context/ ('byre status' shows the project id):
+Dockerfile.generated plus the staged files. To build it without byre:
+
+  cd ~/.byre/projects/<id>/context
+  docker build -f Dockerfile.generated \
+    --build-arg BYRE_UID=<uid> --build-arg BYRE_GID=<gid> -t <image> .
+
+where <image> is the last argument of 'byre dockerrun', which prints the
+matching run command, and <uid>/<gid> are your user and group ids (the
+ones in that image name, byre-<id>-u<uid>-g<gid>), so files the agent
+writes land owned by you. Two parts of a byre launch are in neither: the
+firewall (see 'byre ejectfirewall') and project credentials (see
+'byre dockerrun').`,
+		Args: noArgsU,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.dockerfile(s, dir)
 		},
@@ -303,7 +325,12 @@ func dockerrunCmd(a app, dir string, s commands.Streams) *cobra.Command {
 		Use:   "dockerrun",
 		Short: "Print the docker/podman run command byre would use.",
 		Long: `Print the exact docker/podman run invocation byre would use for this project —
-the run-time counterpart to 'byre dockerfile'. Side-effect-free.`,
+the run-time counterpart to 'byre dockerfile'. Side-effect-free. Its last
+argument is the image name to build the 'byre dockerfile' output under.
+
+When the project has credentials, the printed command includes byre's
+credential wait: the box waits for values that only 'byre develop' delivers.
+To run it without byre, remove them first ('byre credentials unset').`,
 		Args: noArgsU,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.dockerrun(s, dir)
@@ -314,12 +341,16 @@ the run-time counterpart to 'byre dockerfile'. Side-effect-free.`,
 func ejectfirewallCmd(a app, dir string, s commands.Streams) *cobra.Command {
 	return &cobra.Command{
 		Use:   "ejectfirewall",
-		Short: "Print the firewall netns helper as a standalone script.",
-		Long: `Print, as a shell script, the firewall netns helper byre runs for this project —
-the one piece of the box 'byre dockerfile' + 'byre dockerrun' can't carry.
-Run the printed script right after starting the box; it applies the resolved
-egress allowlist from outside and opens the launch gate. Side-effect-free;
-errors if no firewall (netns hook) is enabled.`,
+		Short: "Print the firewall rules byre applies from outside the box, as a script.",
+		Long: `Print, as a shell script, the firewall rules byre applies from outside this
+project's box at launch — one of the two parts of a byre launch that
+'byre dockerfile' + 'byre dockerrun' can't carry (the other is project
+credentials). Start the box, then run the script with its container name;
+it applies the resolved egress allowlist and opens the box's launch gate.
+Side-effect-free; errors if no firewall skill is enabled.`,
+		Example: `  byre ejectfirewall > firewall.sh      # from the project directory
+  sh firewall.sh <container>           # right after starting the box; <container> is
+                                       # the --name in the command 'byre dockerrun' prints`,
 		Args: noArgsU,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.ejectfirewall(s, dir)
@@ -331,13 +362,14 @@ func statusCmd(a app, dir string, s commands.Streams) *cobra.Command {
 	var opts commands.StatusOptions
 	c := &cobra.Command{
 		Use:   "status",
-		Short: "Show resolved config, mounts, skills, session state.",
+		Short: "Show this project's resolved config, mounts, skills and session state.",
 		Long: `Show the resolved view of this project: agent, engine, mounts, ports, volumes,
 skill grants, and whether a session is running.
 
-The default view shows every row — every grant, mount, volume, skill, port and
-reserved key — with long values cut down and each cut marked. --full shows the
-same page untruncated; --data prints the same content as JSON.`,
+The default view shows every row — every grant, mount, volume, skill, port,
+and each name byre keeps for itself — with long values cut down and each cut
+marked. For a running box it shows what that box was launched with. --full
+shows the same page untruncated; --data prints the same content as JSON.`,
 		Args: noArgsU,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// --data already carries everything --full does, so the pair is a
@@ -364,7 +396,11 @@ func shellCmd(a app, dir string, s commands.Streams) *cobra.Command {
 		Short: "Open a shell (as the dev user) in the running session.",
 		Long: `Open an interactive shell in this project's running box, as the dev
 user — for agent logins, running tests, poking around. Needs a session
-started by 'byre develop'.
+started by 'byre develop'. The shell has the box's environment, but project
+credentials are not set as variables in it: byre exports them only into the
+agent's session. Their delivered values are still files under
+/run/byre/credentials/, owned by the same dev user, so the shell can read
+them.
 
 On a shared rootful daemon a box started by another Unix user is hidden;
 --skip-uid-check enters it anyway (it runs as that box's dev identity).`,
@@ -389,10 +425,11 @@ in-box path prints to stdout, one per line — paste it into the agent prompt.
 Directories deliver recursively, preserving structure, as one path.
 
 With no paths, byre delivers your CLIPBOARD: on a terminal it waits for a
-paste gesture (Ctrl-V or Cmd-V — the beat where you check what's on the
+paste gesture (press Ctrl-V — the beat where you check what's on the
 clipboard), then reads the system clipboard directly, so copied files,
-screenshots, and text all work. Import priority: file references → image →
-text; captures land as clipboard-<timestamp> named for their actual format.
+screenshots, and text all work; Cmd-V then pastes the returned path. Import
+priority: file references → image → text; captures land as
+clipboard-<timestamp> named for their actual format.
 '-' (or piped stdin) streams stdin into a single file.
 
 The box is found machine-wide: --box picks explicitly (unique id or project
@@ -422,7 +459,12 @@ distinct icon; --name labels an install so several can coexist — the app
 becomes "Byre Deliver (<label>)" and the Quick Action "Deliver to Byre
 (<label>)" — without --name a remote install is named for
 its target and a local install stays the singleton. Re-run after moving
-byre; --box bakes a fixed box (the remote's, when a target is given).`,
+byre; --box fixes the app to one box (the remote's, when a target is given).`,
+		Example: `  byre deliver screenshot.png          # into the box; the path prints and is copied
+  byre deliver                         # deliver the clipboard (press Ctrl-V)
+  some-command | byre deliver --name out.txt -
+  byre deliver ssh://devbox shot.png   # through byre on another machine
+  byre deliver --install-app           # install the drag-and-drop app`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if installApp {
@@ -547,6 +589,11 @@ byre; --box bakes a fixed box (the remote's, when a target is given).`,
 	c.Flags().BoolVar(&opts.Tar, "tar", false, "unpack a tar archive from stdin into /inbox (remote delivery's transport)")
 	c.Flags().IntVar(&opts.Proto, "proto", 0, "remote-delivery protocol handshake (fails on version skew)")
 	c.Flags().StringVar(&opts.RemoteByre, "remote-byre", "", "byre binary path on the ssh:// remote (when it isn't on the ssh PATH)")
+	// The transport flags are what one byre runs on another over ssh, not
+	// something a person types: hidden from help and completion, still parsed.
+	for _, f := range []string{"boxes", "tar", "proto"} {
+		_ = c.Flags().MarkHidden(f)
+	}
 	return c
 }
 
@@ -569,6 +616,9 @@ The box is found machine-wide exactly as 'byre deliver' finds one: --box
 picks explicitly, otherwise the box whose workdir contains the current
 directory, otherwise the only running box owned by you, otherwise a picker.
 Boxes started by other users are hidden unless --skip-uid-check.`,
+		Example: `  byre grab report.pdf             # /workspace/report.pdf -> ./report.pdf
+  byre grab /tmp/out ~/Downloads   # a directory, recursively
+  byre grab notes.md - | less      # stream one file to stdout`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			switch {
 			case len(args) < 1:
@@ -600,9 +650,11 @@ func worktreeCmd(a app, dir string, s commands.Streams) *cobra.Command {
 		Short: "Create a git worktree and start a parallel session in it.",
 		Long: `Create a linked git worktree for branch <name> and run 'byre develop' in
 it — a parallel agent that inherits this project's config, volumes, and
-image. Location: --path, or the configured worktree_base ("sibling" = a
-sibling dir <repo>-<name>, or a directory to put worktrees under); with
-neither set, byre refuses rather than guessing.`,
+image. Location: --path, or the Worktree location set in 'byre config
+--global' (next to the repo as <repo>-<name>, or under a directory you
+choose); with neither set, byre refuses rather than guessing.`,
+		Example: `  byre worktree fix-flaky-tests                  # at your Worktree location
+  byre worktree spike --path ../spike -a codex   # explicit path, another agent`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			switch {
 			case len(args) < 1:
@@ -636,7 +688,7 @@ neither set, byre refuses rather than guessing.`,
 func mcpCmd(dir string, s commands.Streams) *cobra.Command {
 	mcp := &cobra.Command{
 		Use:   "mcp",
-		Short: "Manage this project's MCP server declarations ([[mcp]] config blocks).",
+		Short: "Manage the MCP servers this project's agent can call (add, remove, list).",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return usageError("usage: byre mcp add|remove|list")
@@ -648,18 +700,18 @@ func mcpCmd(dir string, s commands.Streams) *cobra.Command {
 	add := &cobra.Command{
 		Use:   "add <name> (<url> | -- <command>...)",
 		Short: "Declare an MCP server in the project config (or --global defaults).",
-		Long: `Write an [[mcp]] declaration into this project's host-side config
-(add-or-update by name; a matching "!name" closure is re-opened). One arg
-that starts http(s):// is a remote server; anything else is a local stdio
-command — put it after -- so its own flags aren't parsed as byre's.
+		Long: `Declare an MCP server in this project's config (add-or-update by name;
+turns the name back on if a "!name" entry had turned it off). One arg that
+starts http(s):// is a remote server; anything else is a local stdio command
+— put it after -- so its own flags aren't parsed as byre's. The command must
+exist inside the box. Only claude, codex and opencode receive MCP servers.
 Applies on the next develop.
 
-Everything after -- is the argv itself, starting with the executable:
+Everything after -- is the command itself, starting with the executable:
 
-  byre mcp add qa -- npx some-server --stdio    →  command = ["npx", "some-server", "--stdio"]
-
-(the config's key is NAMED command, but the word "command" is never part
-of the argv you type).`,
+  byre mcp add qa -- npx some-server --stdio    →  the box runs: npx some-server --stdio`,
+		Example: `  byre mcp add docs https://mcp.example.com/mcp --bearer DOCS_TOKEN
+  byre mcp add qa -- npx some-server --stdio`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) < 2 {
 				return usageError("usage: byre mcp add <name> (<url> | -- <command>...)")
@@ -668,16 +720,16 @@ of the argv you type).`,
 		},
 	}
 	add.Flags().BoolVar(&addGlobal, "global", false, "write your global defaults (~/.byre/default.config) instead")
-	add.Flags().StringArrayVar(&env, "env", nil, "env var NAME the server consumes (repeatable; values ride env_from_host/[env], never this declaration)")
+	add.Flags().StringArrayVar(&env, "env", nil, "env var NAME the server consumes (repeatable; set its value under Env vars in byre config or with byre credentials, never here)")
 	add.Flags().StringArrayVar(&egress, "egress", nil, "extra host[:port] the server needs (repeatable; a remote url's own host is implied)")
 	add.Flags().StringArrayVar(&headers, "header", nil, `HTTP header for a remote server, "Name: value" (repeatable; ${VAR} in the value expands from the box env at launch)`)
 	add.Flags().StringVar(&bearer, "bearer", "", `env var NAME holding a bearer token — sugar for --header "Authorization: Bearer ${NAME}"`)
 	remove := &cobra.Command{
 		Use:   "remove <name>",
-		Short: "Remove a declared MCP server (closure-smart).",
-		Long: `Remove a server from this project's effective set: deletes the layer's own
-[[mcp]] block, and/or writes the "!name" closure when a lower layer or an
-enabled skill still declares the name. Applies on the next develop.`,
+		Short: "Remove an MCP server, and turn off one a skill or layer added.",
+		Long: `Remove a server from this project's effective set: deletes this file's own
+declaration, and also turns the name off ("!name") when a layer, your
+defaults, or an enabled skill still declares it. Applies on the next develop.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
 				return usageError("usage: byre mcp remove <name>")
@@ -704,7 +756,7 @@ enabled skill still declares the name. Applies on the next develop.`,
 func claudeSkillCmd(dir string, s commands.Streams) *cobra.Command {
 	cs := &cobra.Command{
 		Use:   "claude-skill",
-		Short: "Manage this project's Claude Skill declarations ([[claude_skills]] config blocks).",
+		Short: "Manage the Claude Skills staged into this project's box (add, remove, list).",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return usageError("usage: byre claude-skill add|remove|list")
@@ -715,12 +767,12 @@ func claudeSkillCmd(dir string, s commands.Streams) *cobra.Command {
 	add := &cobra.Command{
 		Use:   "add <dir>",
 		Short: "Declare a Claude Skill (a directory with a SKILL.md) in the project config (or --global defaults).",
-		Long: `Validate <dir> as a Claude Skill and write a [[claude_skills]] declaration
-into this project's host-side config (add-or-update by name; a matching
-"!name" closure is re-opened). The name comes from the SKILL.md frontmatter
-unless --name overrides it. The directory bakes into the image and the
-claude session receives the skill bare (as /name). Applies on the next
-develop.`,
+		Long: `Validate <dir> as a Claude Skill and declare it in this project's config
+(add-or-update by name; turns the name back on if a "!name" entry had turned
+it off). The name comes from the SKILL.md frontmatter unless --name overrides
+it. The directory is copied into the image at build, and the claude session
+receives the skill as /name. Only Claude loads Claude Skills. Applies on the
+next develop.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
 				return usageError("usage: byre claude-skill add <dir>")
@@ -732,11 +784,11 @@ develop.`,
 	add.Flags().StringVar(&name, "name", "", "declared name (default: the SKILL.md frontmatter name; the two must match)")
 	remove := &cobra.Command{
 		Use:   "remove <name>",
-		Short: "Remove a declared Claude Skill (closure-smart).",
-		Long: `Remove a Claude Skill from this project's effective set: deletes the
-layer's own [[claude_skills]] block, and/or writes the "!name" closure when
-a lower layer or an enabled skill still declares the name. Applies on the
-next develop.`,
+		Short: "Remove a Claude Skill, and turn off one a skill or layer added.",
+		Long: `Remove a Claude Skill from this project's effective set: deletes this
+file's own declaration, and also turns the name off ("!name") when a layer,
+your defaults, or an enabled skill still declares it. Applies on the next
+develop.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
 				return usageError("usage: byre claude-skill remove <name>")
@@ -763,7 +815,7 @@ next develop.`,
 func contextCmd(dir string, s commands.Streams) *cobra.Command {
 	ctx := &cobra.Command{
 		Use:   "context",
-		Short: "Manage standing agent instructions ([[context]] config blocks).",
+		Short: "Manage standing instructions for the agent (add, remove, list).",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return usageError("usage: byre context add|remove|list")
@@ -774,10 +826,11 @@ func contextCmd(dir string, s commands.Streams) *cobra.Command {
 	add := &cobra.Command{
 		Use:   "add <name>",
 		Short: "Add or update standing instructions in the project config (or --global defaults).",
-		Long: `Write a [[context]] declaration into this project's host-side config
-(add-or-update by name; a matching "!name" closure is re-opened). The prose
-joins the baked agent context after any enabled skills' snippets and is
-injected into the agent's session at launch, whatever agent the box runs. With neither --text nor --file, your $EDITOR opens on the
+		Long: `Write standing instructions into this project's config (add-or-update by
+name; turns the name back on if a "!name" entry had turned it off). The prose
+joins the agent's context after any enabled skills' notes and is handed to
+the agent's session at launch, for agents byre knows how to hand it to (all
+the bundled ones). With neither --text nor --file, your $EDITOR opens on the
 current text (the git-commit shape). Applies on the next develop.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
@@ -788,13 +841,13 @@ current text (the git-commit shape). Applies on the next develop.`,
 	}
 	add.Flags().BoolVar(&addGlobal, "global", false, "write your global defaults (~/.byre/default.config) instead")
 	add.Flags().StringVar(&text, "text", "", "inline prose (skips the $EDITOR flow)")
-	add.Flags().StringVar(&file, "file", "", "host file to read at bake (~/… or absolute; machine-local, won't ride a preset)")
+	add.Flags().StringVar(&file, "file", "", "host file to read at image build (~/… or absolute; machine-local, won't ride a preset)")
 	remove := &cobra.Command{
 		Use:   "remove <name>",
-		Short: "Remove standing instructions (closure-smart).",
-		Long: `Remove a [[context]] declaration from this project's effective set:
-deletes the layer's own block, and/or writes the "!name" closure when a
-lower layer still declares the name. Applies on the next develop.`,
+		Short: "Remove standing instructions, and turn off ones a layer added.",
+		Long: `Remove standing instructions from this project's effective set: deletes
+this file's own entry, and also turns the name off ("!name") when a layer or
+your defaults still declare it. Applies on the next develop.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 {
 				return usageError("usage: byre context remove <name>")
@@ -821,7 +874,7 @@ lower layer still declares the name. Applies on the next develop.`,
 func credentialsCmd(dir string, s commands.Streams) *cobra.Command {
 	creds := &cobra.Command{
 		Use:   "credentials",
-		Short: "Manage this project's credentials (age-encrypted rows in the config, delivered per launch after unlock).",
+		Short: "Manage this project's credentials (encrypted in its config, unlocked by passphrase at each develop).",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return usageError("usage: byre credentials set|unset|rekey|list")
@@ -829,35 +882,44 @@ func credentialsCmd(dir string, s commands.Streams) *cobra.Command {
 	}
 	var setFile, setLayer = false, ""
 	set := &cobra.Command{
-		Use:   "set KEY",
-		Short: "Store a value under KEY: single-line masked terminal prompt, or whole piped stdin (including multiline file values). Never an argument.",
-		Long: `Encrypt a value and write it as an env_from_host row in one config file.
-On a terminal the value is read masked as one line; piped stdin is taken whole,
-including multiline values for --file
-(op read ... | byre credentials set STRIPE_KEY). A value never rides the
-command line — argv lands in shell history and the process list.
+		Use:   "set <key>",
+		Short: "Store an encrypted value: typed at a masked prompt, or piped whole on stdin. Never an argument.",
+		Long: `Encrypt a value and store it in one config file (this project's, or a
+layer's with --layer). On a terminal the value is read masked as one line;
+piped stdin is taken whole, including multiline values for --file. A value
+never rides the command line — argv lands in shell history and the process
+list.
 
-The first set on a file mints that file's credentials identity, asking for
-the passphrase that will open it. Later sets need no passphrase: values are
-encrypted to the identity's cleartext recipient.
+The first set on a file creates that file's key and asks you to choose the
+passphrase that opens it, so it needs a terminal: a piped first set fails.
+Later sets need no passphrase and can be piped. byre asks for the passphrase
+at each 'byre develop'.
 
---file delivers the value as a file on the session tmpfs, with KEY holding
-its path; without it the value is exported as KEY itself.`,
-		Args: exactArgsU(1, "credentials set KEY [--file] [--layer <name>]"),
+--file delivers the value as a file on the session tmpfs, with <key> holding
+its path; without it the value is exported as <key> itself.
+
+Forgot the passphrase? There is no recovery: 'byre credentials unset' every
+row in that file, delete its [credentials] section by hand, then set the
+values again — the first set asks you to choose a passphrase.`,
+		Example: `  byre credentials set STRIPE_KEY              # masked prompt (works for a first set)
+  op read op://dev/stripe/key | byre credentials set STRIPE_KEY    # piped: not a first set
+  byre credentials set GCP_SA --file < sa.json # piped: GCP_SA holds the file's path
+  byre credentials set GH_TOKEN --layer work   # every project extending "work"`,
+		Args: exactArgsU(1, "credentials set <key> [--file] [--layer <name>]"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return commands.CredentialsSet(s, dir, args[0], setFile, setLayer)
 		},
 	}
-	set.Flags().BoolVar(&setFile, "file", false, "deliver the value as a file on the session tmpfs; KEY carries the path")
+	set.Flags().BoolVar(&setFile, "file", false, "deliver the value as a file on the session tmpfs; <key> carries the path")
 	set.Flags().StringVar(&setLayer, "layer", "", "write to a named layer instead of this project's config (every project extending it takes the value)")
 	var unsetLayer string
 	unset := &cobra.Command{
-		Use:   "unset KEY",
-		Short: "Remove a credential row. The ciphertext goes with it.",
-		Long: `Remove the KEY row from one config file. The encrypted value lives IN the
+		Use:   "unset <key>",
+		Short: "Remove a credential. Its encrypted value goes with it; no copy is kept.",
+		Long: `Remove the <key> credential from one config file. The encrypted value lives IN the
 row, so removing it discards the value — there is no separate store keeping
 a copy.`,
-		Args: exactArgsU(1, "credentials unset KEY [--layer <name>]"),
+		Args: exactArgsU(1, "credentials unset <key> [--layer <name>]"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return commands.CredentialsUnset(s, dir, args[0], unsetLayer)
 		},
@@ -866,9 +928,10 @@ a copy.`,
 	var rekeyLayer string
 	rekey := &cobra.Command{
 		Use:   "rekey",
-		Short: "Rotate one config file's credentials passphrase (the identity is unchanged).",
-		Long: `Re-wrap one file's credentials identity under a new passphrase. The
-identity itself does not rotate, so every value row stays byte-identical.`,
+		Short: "Change one config file's credentials passphrase (the stored values are untouched).",
+		Long: `Change one config file's credentials passphrase. Needs the current one; the
+stored values are not re-encrypted. A forgotten passphrase cannot be changed
+this way — see 'byre credentials set --help' for the recovery.`,
 		Args: noArgsU,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return commands.CredentialsRekey(s, dir, rekeyLayer)
@@ -881,7 +944,7 @@ identity itself does not rotate, so every value row stays byte-identical.`,
 		rekey,
 		&cobra.Command{
 			Use:   "list",
-			Short: "Show this cascade's credential rows: key, kind, source file. Values render nowhere.",
+			Short: "Show the credentials set for this project, from every config file: key, kind, file. Never the values.",
 			Args:  noArgsU,
 			RunE: func(cmd *cobra.Command, args []string) error {
 				return commands.CredentialsList(s, dir)
@@ -899,7 +962,7 @@ identity itself does not rotate, so every value row stays byte-identical.`,
 func packageCmd(s commands.Streams, noun string, kind packages.Kind, usage, inspectShort, validateShort string, extra ...*cobra.Command) *cobra.Command {
 	root := &cobra.Command{
 		Use:   noun,
-		Short: "Manage " + noun + " packages (list, inspect, fork, init, validate).",
+		Short: "Manage " + noun + " packages (list, inspect, install, uninstall, pack, fork, init, adopt, validate).",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return usageError("usage: byre " + noun + " " + usage)
@@ -944,9 +1007,9 @@ func packageCmd(s commands.Streams, noun string, kind packages.Kind, usage, insp
 			RunE:  func(cmd *cobra.Command, args []string) error { return commands.PackageAdopt(s, kind, args[0]) },
 		},
 		&cobra.Command{
-			Use:   "validate [name]",
+			Use:   "validate [<name>]",
 			Short: validateShort,
-			Args:  maxArgsU(1, noun+" validate [name]"),
+			Args:  maxArgsU(1, noun+" validate [<name>]"),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				name := ""
 				if len(args) == 1 {
@@ -981,7 +1044,7 @@ func skillCmd(s commands.Streams) *cobra.Command {
 	return packageCmd(s, "skill", packages.KindSkill,
 		"list|inspect|install|uninstall|fork|init|adopt|validate|pack",
 		"Show skill package metadata and grants (URIs fetch without installing).",
-		"Two-stage parse and resolve-check a skill (or all).",
+		"Check a local skill (or all) parses and its references resolve.",
 	)
 }
 
@@ -989,7 +1052,7 @@ func templateCmd(s commands.Streams) *cobra.Command {
 	return packageCmd(s, "template", packages.KindTemplate,
 		"list|inspect|install|uninstall|fork|init|adopt|validate|pack",
 		"Show template package metadata (URIs fetch without installing).",
-		"Two-stage parse a template (or all).",
+		"Check a local template (or all) parses.",
 	)
 }
 
@@ -1014,8 +1077,16 @@ func presetCmd(dir string, s commands.Streams) *cobra.Command {
 	preset.AddCommand(
 		&cobra.Command{
 			Use:   "apply [<uri>|<path>]",
-			Short: "Chauffeur missing installs, review the composed box, write byre.config.",
-			Args:  maxArgsU(1, "preset apply [<uri>|<path>]"),
+			Short: "Install any missing packages first (after asking), review the box, write the project config.",
+			Long: `Review a preset (default: byre.preset in this project) and apply it as this
+project's config. Packages it names that are not installed are offered for
+install first, each after asking, when the preset says where to get them; then
+the composed box is shown in full and nothing is written until you confirm.
+Terminal-only.`,
+			Example: `  byre preset apply                       # this repo's byre.preset
+  byre preset apply ../team/byre.preset
+  byre preset apply https://example.com/byre.preset`,
+			Args: maxArgsU(1, "preset apply [<uri>|<path>]"),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				return commands.PresetApply(s, dir, optArg(args))
 			},
@@ -1093,9 +1164,9 @@ not packages: distribution is sending someone the file.`,
 			RunE:  func(cmd *cobra.Command, args []string) error { return commands.LayerList(s) },
 		},
 		&cobra.Command{
-			Use:   "validate [name]",
+			Use:   "validate [<name>]",
 			Short: "Parse a layer and walk its extends chain (or all).",
-			Args:  maxArgsU(1, "layer validate [name]"),
+			Args:  maxArgsU(1, "layer validate [<name>]"),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				name := ""
 				if len(args) == 1 {
@@ -1114,8 +1185,10 @@ func resetCmd(a app, dir string, s commands.Streams) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "reset",
 		Short: "Wipe this project's named volumes.",
-		Long: `Permanently delete ALL of this project's named volumes (agent credentials,
-caches — not the image). Prompts first; refuses while a session is running.`,
+		Long: `Permanently delete ALL of this project's named volumes (the agent's login and
+history, caches — not the image). Machine-wide volumes shared by every
+project, such as a shared login, are kept and named. Prompts first; refuses
+while a session is running.`,
 		Args: noArgsU,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return a.reset(s, dir, force, ignore)
@@ -1144,7 +1217,7 @@ func rehomeCmd(a app, dir string, s commands.Streams) *cobra.Command {
 	var ignore commands.IgnoreEngines
 	c := &cobra.Command{
 		Use:   "rehome [<old-id>]",
-		Short: "Re-point this directory's identity after a move.",
+		Short: "Re-point this project's identity after its directory moved.",
 		Long: `After moving/renaming the project directory (which changes its path-derived
 id), migrate the previous id's volumes onto the new identity. <old-id> is the
 previous project id. Run 'byre rehome' bare to list likely candidates —
@@ -1172,8 +1245,8 @@ func forgetCmd(a app, dir string, s commands.Streams) *cobra.Command {
 	var ignore commands.IgnoreEngines
 	c := &cobra.Command{
 		Use:   "forget",
-		Short: "Remove all byre host-side state for this directory.",
-		Long: `Completely remove byre's host-side state for this directory: named volumes,
+		Short: "Remove all byre host-side state for this project.",
+		Long: `Completely remove byre's host-side state for this project: named volumes,
 the image, and ~/.byre/projects/<id>/ (config, applied marker, build
 context). Your project tree is left alone. Prompts first.`,
 		Args: noArgsU,
@@ -1192,10 +1265,11 @@ context). Your project tree is left alone. Prompts first.`,
 func backupCmd(a app, dir string, s commands.Streams) *cobra.Command {
 	var opts commands.BackupOptions
 	c := &cobra.Command{
-		Use:   "backup [DIR]",
+		Use:   "backup [<dir>]",
 		Short: "Write one file holding this project's config and its state volumes.",
 		Long: `Write ONE file holding this project's config and its state volumes — the box
 you have been working in, ready to come back to you on this machine or another.
+<dir> is the project directory (default: the current one).
 
 The project must be completely still: byre refuses while a container of it
 exists in ANY state, on ANY installed engine, in any worktree, and it holds
@@ -1213,7 +1287,10 @@ The default name is <folder>-<YYYY-MM-DD>.byre-backup.tar.gz in the current
 directory; an existing entry at the output path is a refusal, never an
 overwrite. On a terminal backup shows a preview and asks first; off a terminal
 it runs, and prints every list the preview would have shown.`,
-		Args: maxArgsU(1, "backup [DIR] [--output PATH] [--no-volume NAME]... [--no-credentials] [--yes]"),
+		Example: `  byre backup                     # this project, into the current directory
+  byre backup ~/src/app --output /mnt/usb/app.byre-backup.tar.gz
+  byre backup --no-credentials    # leave the encrypted credentials out`,
+		Args: maxArgsU(1, "backup [<dir>] [--output <path>] [--no-volume <name>]... [--no-credentials] [--yes]"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// `--output=` would read downstream as "flag absent" and silently
 			// write the default name in the current directory — an explicitly
@@ -1260,10 +1337,10 @@ func ignoreEngineFlagHelp(engine, consequence string) string {
 func restoreCmd(a app, dir string, s commands.Streams) *cobra.Command {
 	var opts commands.RestoreOptions
 	c := &cobra.Command{
-		Use:   "restore FILE [DIR]",
-		Short: "Make a fresh project from a backup file: write the config, pour the volumes.",
+		Use:   "restore <file> [<dir>]",
+		Short: "Make a fresh project from a backup file: write the config, unpack the volumes.",
 		Long: `Make a fresh project from a backup file: the config written, every carried
-volume that is not already here poured from the file's own bytes. DIR is the
+volume that is not already here unpacked from the file's own bytes. <dir> is the
 project directory (default: the current one), created when it is absent.
 
 Terminal-only, like 'byre preset apply', because the review is the point: it
@@ -1276,13 +1353,16 @@ checkout"), and it stops on any template, layer, skill or agent the config
 names that is not installed here, offering the install where the file carries
 a hint. It builds nothing: 'byre develop' is the next command.
 
-DIR must be an empty directory or the clean root of a git checkout, so that a
+<dir> must be an empty directory or the clean root of a git checkout, so that a
 stray current directory (a home directory, say) cannot become the project by
 accident; --allow-nonempty restores there anyway and says so in the review and
 the summary.`,
+		Example: `  git clone git@github.com:me/app.git && cd app
+  byre restore ~/app-2026-10-01.byre-backup.tar.gz
+  byre develop`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) < 1 || len(args) > 2 {
-				return usageError("usage: byre restore FILE [DIR]")
+				return usageError("usage: byre restore <file> [<dir>]")
 			}
 			return nil
 		},

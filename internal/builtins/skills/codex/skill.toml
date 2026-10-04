@@ -46,7 +46,7 @@
 # any browser; the new credential lands in the CODEX_HOME volume and persists.
 # (Verified working on codex 0.141.0 — this is the supported headless login.)
 
-description = "The Codex CLI agent; also the reviewer behind byre-codereview."
+description = "The Codex CLI agent; login persists per project."
 
 [build]
 # jq: the MCP launch wrapper below parses /etc/byre/mcp.json with it.

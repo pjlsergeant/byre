@@ -3,10 +3,17 @@
 <img class="landing-logo" src="{{ "logo.png" | relURL }}" alt="The byre logo: a highland cow peeking out of a boxed terminal" width="180" height="173">
 {{ .Content }}
 </article>
+{{ $docs := (site.GetPage "/docs").Pages.ByWeight }}
 <section class="docs-index">
   <h2>Documentation</h2>
   <ul>
-    {{ range (site.GetPage "/docs").Pages.ByWeight }}
+    {{ range where $docs "Params.reference" "!=" true }}
+    <li><a href="{{ .RelPermalink }}">{{ .Title }}</a>{{ with .Description }} -- {{ . }}{{ end }}</li>
+    {{ end }}
+  </ul>
+  <h2>Reference</h2>
+  <ul>
+    {{ range where $docs "Params.reference" true }}
     <li><a href="{{ .RelPermalink }}">{{ .Title }}</a>{{ with .Description }} -- {{ . }}{{ end }}</li>
     {{ end }}
   </ul>

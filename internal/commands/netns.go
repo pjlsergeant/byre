@@ -116,18 +116,18 @@ func runNetnsInits(r sessionRunner, warn io.Writer, label, image string, hooks [
 	// hooks, no launch.
 	mode, err := r.NetworkMode(container)
 	if err != nil {
-		fmt.Fprintf(warn, "byre: netns init: could not determine the box's network mode: %v\n", err)
+		fmt.Fprintf(warn, "byre: firewall setup: could not determine the box's network mode: %v\n", err)
 		stopClosed(r, warn, container)
 		return
 	}
 	if sharedNetMode(mode) {
-		fmt.Fprintf(warn, "byre: netns init skipped: the box shares the %s network namespace (run_args?) — that namespace is not byre's to modify, so the netns hooks (e.g. firewall rules) will not be applied there. Drop the network override or disable the skill that declares the hook.\n", describeNetMode(mode))
+		fmt.Fprintf(warn, "byre: firewall rules not applied: the box shares the %s network namespace (set in Docker run flags?) — that namespace is not byre's to modify. Drop the network override, or turn off the firewall skill.\n", describeNetMode(mode))
 		stopClosed(r, warn, container)
 		return
 	}
 	for _, h := range hooks {
 		if err := r.NetnsInit(image, container, h.Path, env, joinUserns); err != nil {
-			fmt.Fprintf(warn, "byre: netns init (skill %q, %s) failed: %v\n", h.Skill, h.Path, err)
+			fmt.Fprintf(warn, "byre: firewall setup (skill %q, %s) failed: %v\n", h.Skill, h.Path, err)
 			fmt.Fprintln(warn, "byre: the rules may be partly applied, and a helper byre could not confirm dead could still open the gate — so byre ends the session rather than leave that to chance.")
 			// STOP the box, don't merely predict that the gate stays shut. That
 			// prediction was only sound while an error meant the helper had

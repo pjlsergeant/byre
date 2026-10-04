@@ -1,5 +1,10 @@
 # Adding (or source-hardening) an agent CLI
 
+*Contributor doc: how byre's maintainers add a new agent skill to byre
+itself, or harden an existing one's login handling. To write your own
+skill, see the [skills guide](https://getbyre.com/docs/skills-and-templates/)
+instead.*
+
 A playbook for the exercise first run on Grok (2026-07-16, ADR 0036):
 take an agent CLI whose source we have, answer the credential-mechanics
 gates from that source, and build or repair its skills on the evidence.

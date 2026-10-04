@@ -146,18 +146,18 @@ func TestIntegrationTUIConfigScreenWalk(t *testing.T) {
 	e = s.Keys("Escape")
 	s.WaitForAfter(e, "$EDITOR")
 
-	// The seed_prefs tri-state: Env vars → Seed prefs is five rows down (Base,
-	// Template, Agent, Engine, Seed prefs). Walked because it is the only FORM
+	// The seed_prefs tri-state: Env vars → Copy agent settings is five rows down (Base,
+	// Template, Agent, Engine, Copy agent settings). Walked because it is the only FORM
 	// row driven by ←/→ that the walk passes, and its three states are what a
 	// checkbox could not say. Nothing about the row's text — the dirty banner
 	// is the proof it took the keypress — and Left puts it back, so the
 	// walker still exits with nothing written.
 	e = s.Keys("Down", "Down", "Down", "Down", "Down", "Right")
-	s.WaitForAfter(e, "ctrl+s to save")
+	s.WaitForAfter(e, "^s to save")
 	e = s.Keys("Left")
 	s.WaitForAfter(e, "No unsaved changes")
 
-	// modeSkills: Seed prefs → Skills is two rows down (Packages, Skills).
+	// modeSkills: Copy agent settings → Skills is two rows down (Packages, Skills).
 	e = s.Keys("Down", "Down", "Enter")
 	s.WaitForAfter(e, "space toggle")
 	e = s.Keys("Escape")
@@ -188,13 +188,13 @@ func TestIntegrationTUIConfigScreenWalk(t *testing.T) {
 	s.Keys("Down", "Down", "Down", "Down")
 	s.WaitFor("EXTENDS")
 
-	// modeText: Extends → Run args is one more.
+	// modeText: Extends → Docker run flags is one more.
 	e = s.Keys("Down", "Enter")
 	s.WaitForAfter(e, "accept + save")
 	e = s.Keys("Escape")
 	s.WaitForAfter(e, "$EDITOR")
 
-	// Build files: one past Run args, in ADVANCED with the raw Dockerfile
+	// Build files: one past Docker run flags, in ADVANCED with the raw Dockerfile
 	// blocks it feeds. A list field with its own item editor, like mounts.
 	e = s.Keys("Down", "Enter")
 	s.WaitForAfter(e, "a add")
@@ -205,8 +205,8 @@ func TestIntegrationTUIConfigScreenWalk(t *testing.T) {
 	e = s.Keys("Escape")
 	s.WaitForAfter(e, "$EDITOR")
 
-	// The volume DECLARATION list: three past Build files (Dockerfile before,
-	// Dockerfile after, Volumes), last in ADVANCED. Walkable with no engine --
+	// The volume DECLARATION list: three past Build files (Dockerfile at start,
+	// Dockerfile at end, Volumes), last in ADVANCED. Walkable with no engine --
 	// what a config SAYS about its volumes is grammar, and only the data
 	// screen beside it needs a daemon to answer.
 	e = s.Keys("Down", "Down", "Down", "Enter")

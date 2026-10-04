@@ -1065,7 +1065,7 @@ func TestRestorePoursACacheVolumeWithANote(t *testing.T) {
 	if len(f.created) != 1 {
 		t.Fatalf("created = %v, want the cache volume poured", f.created)
 	}
-	if out := fx.errb.String(); !strings.Contains(out, "cache volume; poured all the same") {
+	if out := fx.errb.String(); !strings.Contains(out, "cache volume; unpacked all the same") {
 		t.Errorf("the review does not note the cache role:\n%s", out)
 	}
 }

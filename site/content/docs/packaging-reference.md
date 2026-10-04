@@ -11,8 +11,12 @@ The precise contract behind
 [docs/SKILLS.md](https://github.com/pjlsergeant/byre/blob/main/docs/SKILLS.md)
 covers installing, publishing, and the packaging workflow; the per-field
 `skill.toml` vocabulary -- including `[runtime]`, `[agent]`,
-`companion_for` and `[[context]]` -- lives in
-[docs/ARCHITECTURE.md](https://github.com/pjlsergeant/byre/blob/main/docs/ARCHITECTURE.md).
+`companion_for` and `[context]` -- is described in
+[docs/ARCHITECTURE.md](https://github.com/pjlsergeant/byre/blob/main/docs/ARCHITECTURE.md),
+the contributor design notes, until a user-facing field reference
+exists. The bundled skills are working examples: `byre skill inspect
+<name>` shows any of them, and `~/.byre/bundled/` holds readable
+copies.
 
 ## Provenance
 
@@ -76,7 +80,7 @@ uninstall / inspect`.
 
 Both are declarations -- wiring, not grants -- contributed by config
 layers and by skills, merged by name (a later config layer replaces; a
-`!name` closure drops one entry, skill-declared included).
+`!name` entry turns one off, including one a skill declared).
 
 **MCP.** A block is `name` plus either `command` (argv, local stdio) or
 `url` (remote, self-discriminating). `env` lists variable *names* the
@@ -84,15 +88,18 @@ server consumes, never values; `headers` values are `${NAME}` templates
 expanded from the box env at launch (`--bearer NAME` is sugar for a
 Bearer header); a block's own `egress` opens extra hosts, and a remote
 url's host becomes attributed egress automatically. The effective set
-bakes into every image and is injected into the agent session; the
-agent skill vouches for the injection path. `byre mcp remove` is
-closure-smart: declared in this layer means delete, still effective
-from below means also write a `!name` closure.
+is built into every image and handed to the agent session; the
+agent skill vouches for the injection path. `byre mcp remove` deletes
+a declaration made in the layer you're editing; if the server is still
+there from a lower layer or a skill, it also writes a `!name` entry to
+turn it off.
 
 **Claude Skills.** A block is `name` plus a directory whose root holds
 `SKILL.md` (`path` host-side in config; `from` package-relative in a
-skill.toml). Validated at bake: frontmatter name must match, bounded
-size, no symlinks. The merged set bakes into the image in Claude's
+skill.toml). Checked at image build: the frontmatter name must match,
+the size is bounded, and symlinks are refused. The merged set is built
+into the image in Claude's
 native discovery layout, so skills load bare as `/name`; an in-box
-skill of the same name shadows byre's delivery -- box state wins. Same
-closure-smart remove.
+skill of the same name takes precedence over byre's delivery -- box
+state wins. `byre claude-skill remove` works the same way as
+`byre mcp remove`.

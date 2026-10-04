@@ -20,7 +20,7 @@
 # TODO. Egress is empty: the CLI speaks a unix socket; daemon-side network
 # activity is the host's, covered by the containment disclaimer.
 
-description = "Access to the host's Docker daemon via its socket (root-equivalent grant)."
+description = "Access to the host's Docker daemon through its socket. Root-equivalent on the host: the box can control every container and mount any host path."
 
 [build]
 # ca-certificates + curl for the keyring fetch; the docker packages themselves

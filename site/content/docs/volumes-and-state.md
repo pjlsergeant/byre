@@ -1,7 +1,7 @@
 ---
 title: Volumes & state
 weight: 70
-description: what survives a rebuild, what's disposable, and which hammer resets what
+description: what survives a rebuild, what's disposable, and which command resets what
 ---
 
 The container is throwaway; your state is not. Every `byre develop`
@@ -10,30 +10,40 @@ the project's image and its named volumes:
 
 - **Cache volumes** (`node_modules`, build caches) are disposable.
   Losing one costs a re-download; templates set up the obvious ones.
-- **State volumes** (`.claude`, `.codex`) are precious: the agent's
-  login, history, and scratch. Anything that would delete one names it
-  first and asks.
-- **Machine-wide volumes** hold shared agent logins -- one per user per
-  machine, used by every project that opts in. That's how
-  [shared auth](/docs/how-do-i/configure/#save-my-llm-credentials-so-i-dont-need-to-re-auth-for-each-box)
-  makes one login serve every box.
+- **State volumes** (`.claude`, `.codex`) hold what you'd hate to lose:
+  the agent's login, its conversation history and memory, its working
+  files. Anything that would delete one names it first and asks.
+- **Machine-wide volumes** hold shared logins -- one per user per
+  machine, used by every project that opts in. That's how a
+  [shared login](/docs/how-do-i/configure/#save-my-llm-credentials-so-i-dont-need-to-re-auth-for-each-box)
+  serves every box.
 
-Agents log in once, inside the box, and the login lands in the agent's
-state volume -- byre never reads or copies host credentials; nothing
-crosses unless you enable it, and what you enable, `byre status` shows.
+So your agent's login and history survive every rebuild: agents log in
+once, inside the box, and the login lands in the agent's state volume.
+byre never copies your host's logins, keys or credential files into a
+box on its own. What crosses is what you choose to pass -- a host
+variable on the **Env vars** screen, a project credential, a shared
+login -- and `byre status` lists each one.
 
-## Which hammer
+## Which command resets what
 
-Four verbs touch built state, from lightest to heaviest:
+Four commands touch built state, from lightest to heaviest:
 
 | Verb | Volumes | Image | Host-side config | Use it when |
 |---|---|---|---|---|
 | `byre develop` | untouched | rebuilt only on config change (cached) | untouched | every day |
 | `byre rebuild` | untouched | rebuilt with `--no-cache` | untouched | pull fresh upstream tool versions |
-| `byre reset` | **project volumes wiped** (named first; confirm) | untouched | untouched | agent state is wedged; start the box's contents over |
+| `byre reset` | **project volumes wiped** (named first; confirm) | untouched | untouched | the agent's state has gone wrong; start the box's contents over (login and history included) |
 | `byre forget` | **project volumes wiped** | **removed** | **`~/.byre/projects/<id>/` removed** | remove all trace of byre for this directory |
 
-All four leave your project tree alone -- `forget` removes byre's
+Two more commands move state rather than delete it:
+
+| Command | What it does |
+|---|---|
+| `byre rehome <old-id>` | moves the image, volumes and config of a project whose directory you moved or renamed onto its new path |
+| `byre backup` / `byre restore` | write the project's config and state volumes to one file, and unpack it into a project on another machine |
+
+All of them leave your project files alone -- `forget` removes byre's
 *host-side* state, never files in the project. `reset` and `forget` act
 across every installed engine, name everything they're about to delete,
 and require confirmation (`--force` skips it). Acting across every engine
@@ -43,8 +53,8 @@ goes unremoved there is then printed. `byre backup` and `byre rehome` take
 the same flags.
 
 **Machine volumes are never touched silently.** `reset` and `forget`
-exclude them and say so -- the machine-wide agent login must never die
-as a side effect of resetting one project. To delete one deliberately: clear
+leave them out and say so -- resetting one project must never log every
+other project out. To delete one deliberately: clear
 it from the **Volume data** section of `byre config` (which refuses while
 any byre session is running).
 

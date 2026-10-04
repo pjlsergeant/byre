@@ -108,7 +108,7 @@ func TestContextRemoveWritesClosureForInherited(t *testing.T) {
 	if len(cfg.Contexts) != 1 || cfg.Contexts[0].Name != "!house-rules" {
 		t.Fatalf("closure not written: %+v", cfg.Contexts)
 	}
-	if !strings.Contains(errw.String(), "closed context house-rules") {
+	if !strings.Contains(errw.String(), "turned off context house-rules") {
 		t.Errorf("closure not reported: %s", errw)
 	}
 }
@@ -348,7 +348,7 @@ func TestContextListShowsDeliveryVerdict(t *testing.T) {
 	if err := ContextList(s, dir); err != nil {
 		t.Fatal(err)
 	}
-	if got := out.String(); !strings.Contains(got, "the agent command injects the baked text (/etc/byre/agent-context.md") {
+	if got := out.String(); !strings.Contains(got, "the agent command injects") || !strings.Contains(got, "/etc/byre/agent-context.md") {
 		t.Fatalf("delivery verdict missing:\n%s", got)
 	}
 

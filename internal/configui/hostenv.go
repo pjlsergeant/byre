@@ -143,7 +143,7 @@ func hostEnvArgHint(scheme int) string {
 	case schemeCredential:
 		return "Single-line value (hidden)"
 	}
-	return "the value comes from the cascade"
+	return "the value comes from your other config files"
 }
 
 // hostEnvScheme decodes a stored source into (scheme, argument). "" is the

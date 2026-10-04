@@ -27,7 +27,7 @@ type Warning struct {
 // it): it must name `byre config --global` because under skip_questions no
 // onboard question ever comes — "your next onboard" alone is a door that
 // never opens there.
-const SharedAuthReRecordRemedy = "answer the shared-auth question again (byre config --global, or your next onboard) to re-record"
+const SharedAuthReRecordRemedy = "answer the shared-login question again (byre config --global, or your next onboard) to re-record"
 
 // Warning kinds, one per inventoried compat path (ADR 0049).
 const (

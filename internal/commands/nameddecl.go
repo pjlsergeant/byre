@@ -128,7 +128,7 @@ func addNamedDecl[T any](s Streams, projectDir string, global bool, v declVerbs[
 	}
 	fmt.Fprintf(s.Err, "byre: %s %s %s in the %s (%s)\n", verb, v.kind, name, label, path)
 	if reopened {
-		fmt.Fprintf(s.Err, "byre: the layer's \"!%s\" closure was removed — the add re-opens it\n", name)
+		fmt.Fprintf(s.Err, "byre: removed this file's \"!%s\" entry, which had turned the name off — the add turns it back on\n", name)
 	}
 	return nil
 }
@@ -200,18 +200,18 @@ func removeNamedDecl[T any](s Streams, projectDir string, global bool, v declVer
 
 	switch {
 	case hadEntry && wroteClosure && checkErr == nil:
-		fmt.Fprintf(s.Err, "byre: removed %s %s from the %s AND closed the name (\"!%s\") — a lower layer or skill still declares it\n", v.kind, name, label, name)
+		fmt.Fprintf(s.Err, "byre: removed %s %s from the %s AND turned the name off (\"!%s\") — a layer, your defaults, or a skill still declares it\n", v.kind, name, label, name)
 	case hadEntry && wroteClosure:
-		fmt.Fprintf(s.Err, "byre: removed %s %s from the %s AND closed the name (\"!%s\")\n", v.kind, name, label, name)
+		fmt.Fprintf(s.Err, "byre: removed %s %s from the %s AND turned the name off (\"!%s\")\n", v.kind, name, label, name)
 	case hadEntry:
 		fmt.Fprintf(s.Err, "byre: removed %s %s from the %s (%s)\n", v.kind, name, label, path)
 	case checkErr != nil:
-		fmt.Fprintf(s.Err, "byre: closed %s %s in the %s (\"!%s\")\n", v.kind, name, label, name)
+		fmt.Fprintf(s.Err, "byre: turned off %s %s in the %s (\"!%s\")\n", v.kind, name, label, name)
 	default:
-		fmt.Fprintf(s.Err, "byre: closed %s %s in the %s (\"!%s\") — it was declared by a lower layer or skill\n", v.kind, name, label, name)
+		fmt.Fprintf(s.Err, "byre: turned off %s %s in the %s (\"!%s\") — a layer, your defaults, or a skill declares it\n", v.kind, name, label, name)
 	}
 	if checkErr != nil {
-		fmt.Fprintf(s.Err, "byre: couldn't verify lower layers/skills (%v) — the closure guarantees the removal either way; it's inert if nothing else declares %s (delete it in `byre config` if so)\n", checkErr, name)
+		fmt.Fprintf(s.Err, "byre: couldn't check your layers, defaults and skills (%v) — the \"!\" entry removes it either way, and does nothing if nothing else declares %s (remove it in `byre config` if so)\n", checkErr, name)
 	}
 	fmt.Fprintln(s.Err, "byre: applies on the next develop.")
 	return nil

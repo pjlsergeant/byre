@@ -939,7 +939,7 @@ func statusRowsOf(s statusInfo, tier statusTier) []statusRow {
 	// this row is exposure legibility, not a value dump; where the values
 	// live (image layers, docker history) is the security model's page.
 	if len(s.EnvKeys) > 0 {
-		row("Env", strings.Join(s.EnvKeys, ", ")+"  (baked into the image)")
+		row("Env", strings.Join(s.EnvKeys, ", ")+"  (built into the image)")
 	}
 	// Under a record, the honest answer to "what env was this box HANDED?" is
 	// the key set that went onto the engine's argv: byre's plumbing, the
@@ -1247,11 +1247,11 @@ func mcpDeliveryLine(s statusInfo) deliveryVerdict {
 	list := strings.Join(names, ", ")
 	switch {
 	case s.SkillErr != "":
-		return deliveryVerdict{Full: "-> delivery unknown (skills unresolved); declared set bakes to " + gen.MCPConfigPath}
+		return deliveryVerdict{Full: "-> delivery unknown (skills unresolved); declared set is written at image build to " + gen.MCPConfigPath}
 	case s.Agent == "":
-		return deliveryVerdict{Full: "-> no agent selected; declared set bakes to " + gen.MCPConfigPath + " for anything that wants it"}
+		return deliveryVerdict{Full: "-> no agent selected; declared set is written at image build to " + gen.MCPConfigPath + " for anything that wants it"}
 	case s.ArtifactShadows[gen.MCPConfigPath]:
-		return deliveryVerdict{Full: "-> delivery not warranted: a project files entry overwrites " + gen.MCPConfigPath + " (baked before the project block; your file wins)"}
+		return deliveryVerdict{Full: "-> delivery not warranted: a project files entry overwrites " + gen.MCPConfigPath + " (written before your project files; your file wins)"}
 	case skills.ReservedEnvTouches(s.SkillReservedEnv, skills.ClaimMCPDelivery):
 		return deliveryVerdict{Full: "-> delivery not warranted: a skill sets byre's MCP controls (see Reserved env)"}
 	case s.AgentMCP == "inject":
@@ -1260,7 +1260,7 @@ func mcpDeliveryLine(s statusInfo) deliveryVerdict {
 			Full:  fmt.Sprintf("-> the agent session receives: %s  (injected via %s)", list, gen.MCPConfigPath),
 		}
 	default:
-		return deliveryVerdict{Full: fmt.Sprintf("-> NOT delivered: agent skill %s has no MCP adapter — the set bakes to %s; wire it into the agent yourself", s.Agent, gen.MCPConfigPath)}
+		return deliveryVerdict{Full: fmt.Sprintf("-> NOT delivered: agent skill %s has no MCP adapter — the set is written at image build to %s; wire it into the agent yourself", s.Agent, gen.MCPConfigPath)}
 	}
 }
 
@@ -1291,18 +1291,18 @@ func claudeSkillsDeliveryLine(s statusInfo) deliveryVerdict {
 	list := strings.Join(names, ", ")
 	switch {
 	case s.SkillErr != "":
-		return deliveryVerdict{Full: "-> delivery unknown (skills unresolved); declared set bakes to " + gen.ClaudeSkillsPath}
+		return deliveryVerdict{Full: "-> delivery unknown (skills unresolved); declared set is written at image build to " + gen.ClaudeSkillsPath}
 	case s.Agent == "":
-		return deliveryVerdict{Full: "-> no agent selected; declared set bakes to " + gen.ClaudeSkillsPath + " for anything that wants it"}
+		return deliveryVerdict{Full: "-> no agent selected; declared set is written at image build to " + gen.ClaudeSkillsPath + " for anything that wants it"}
 	case s.ArtifactShadows[gen.ClaudeSkillsPath]:
-		return deliveryVerdict{Full: "-> delivery not warranted: a project files entry overwrites " + gen.ClaudeSkillsPath + " (baked before the project block; your file wins)"}
+		return deliveryVerdict{Full: "-> delivery not warranted: a project files entry overwrites " + gen.ClaudeSkillsPath + " (written before your project files; your file wins)"}
 	case s.AgentClaudeSkills == "inject":
 		return deliveryVerdict{
 			Short: "delivered",
 			Full:  fmt.Sprintf("-> the agent session receives: %s  (via %s; a same-name skill in the agent's own state shadows byre's)", list, gen.ClaudeSkillsPath),
 		}
 	default:
-		return deliveryVerdict{Full: fmt.Sprintf("-> NOT delivered: agent skill %s has no claude-skills adapter — the set bakes to %s; wire it into the agent yourself", s.Agent, gen.ClaudeSkillsPath)}
+		return deliveryVerdict{Full: fmt.Sprintf("-> NOT delivered: agent skill %s has no claude-skills adapter — the set is written at image build to %s; wire it into the agent yourself", s.Agent, gen.ClaudeSkillsPath)}
 	}
 }
 
@@ -1315,20 +1315,20 @@ func contextDeliveryLine(s statusInfo) deliveryVerdict {
 	const baked = "/etc/byre/" + gen.AgentContextName
 	switch {
 	case s.SkillErr != "":
-		return deliveryVerdict{Full: "-> delivery unknown (skills unresolved); the text bakes to " + baked}
+		return deliveryVerdict{Full: "-> delivery unknown (skills unresolved); the text is written at image build to " + baked}
 	case s.Agent == "":
-		return deliveryVerdict{Full: "-> no agent selected; the text bakes to " + baked + " for anything that wants it"}
+		return deliveryVerdict{Full: "-> no agent selected; the text is written at image build to " + baked + " for anything that wants it"}
 	case s.ArtifactShadows["/etc/byre/"+gen.AgentContextName]:
-		return deliveryVerdict{Full: "-> delivery not warranted: a project files entry overwrites " + baked + " (baked before the project block; your file wins)"}
+		return deliveryVerdict{Full: "-> delivery not warranted: a project files entry overwrites " + baked + " (written before your project files; your file wins)"}
 	case skills.ReservedEnvTouches(s.SkillReservedEnv, skills.ClaimContextDelivery):
 		return deliveryVerdict{Full: "-> delivery not warranted: a skill sets byre's context controls (see Reserved env)"}
 	case s.AgentContext == "inject":
 		return deliveryVerdict{
 			Short: "delivered",
-			Full:  "-> the agent command injects the baked text (" + baked + "; argument-channel agents truncate very large context, disclosed in-session)",
+			Full:  "-> the agent command injects the text written at image build to " + baked + " (argument-channel agents truncate very large context, disclosed in-session)",
 		}
 	default:
-		return deliveryVerdict{Full: fmt.Sprintf("-> NOT delivered: agent skill %s has no context adapter — the text bakes to %s; wire it into the agent yourself", s.Agent, baked)}
+		return deliveryVerdict{Full: fmt.Sprintf("-> NOT delivered: agent skill %s has no context adapter — the text is written at image build to %s; wire it into the agent yourself", s.Agent, baked)}
 	}
 }
 
@@ -1455,7 +1455,7 @@ func warnGuardCollisions(w io.Writer, cfg config.Config, res skills.Resolved) {
 	}
 	sort.Strings(shadows)
 	for _, dest := range shadows {
-		fmt.Fprintf(w, "byre: note — a `files` entry targets %s, which byre bakes BEFORE the project block: your file wins, and what byre delivers there is no longer what it reports.\n", packages.EscapeTerminal(dest))
+		fmt.Fprintf(w, "byre: note — a `files` entry targets %s, which byre writes BEFORE your project files: your file wins, and what byre delivers there is no longer what it reports.\n", packages.EscapeTerminal(dest))
 	}
 }
 

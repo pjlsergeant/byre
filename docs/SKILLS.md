@@ -1,14 +1,15 @@
 # Skills and templates as packages
 
-How to discover, install, author, and publish byre packages. Mechanics
-reference: `ARCHITECTURE.md`; decision record: `adr/0029`; vocabulary:
-`GLOSSARY.md` (Packages).
+How to discover, install, author, and publish byre packages. The user
+guide is at <https://getbyre.com/docs/skills-and-templates/> and
+<https://getbyre.com/docs/packaging-reference/>; field-level mechanics
+are in `ARCHITECTURE.md`.
 
 A **package** is a skill or a template. Where it came from is its
 provenance, and `byre skill list` / `byre template list` always show it:
 
 ```text
-claude (byre/claude)          bundled v0.2.0     The Claude Code agent...
+claude (byre/claude)          bundled v1.12.0    The Claude Code agent...
 pjlsergeant/codereview        installed 1.0.0 (sha256:36609376...)  byre-codereview...
 pete/my-linter                local              my WIP linter skill
 ```
@@ -55,7 +56,8 @@ that install is activation.
 
 `byre skill uninstall <id>` lists the referencing boxes first, confirms,
 and removes the snapshot; a box left referencing a missing package fails
-loudly at develop with the exact reinstall command.
+loudly at develop -- with the exact reinstall command when its config
+carries a `[sources]` hint for the package.
 
 Sources are `https://` URLs or local paths (`file:` works too). Private
 https (auth) is not supported yet -- clone privately and install from
@@ -107,12 +109,9 @@ differed, because the alternative is build-order last-writer-wins with
 nothing the user can read saying which skill's file their box runs.
 Judged over the staged bytes, so keep dual-shipped files exactly in
 sync — a shared source of truth in your repo, copied into each package
-at release. (ADR 0056.) byre's own built-ins work that way: five skills
-(`codex-shared-auth`, `gemini-shared-auth`, `opencode-shared-auth` and
-the `codex` and `opencode` login skills) each stage
-`byre-shared-auth-lib.sh` to `/usr/local/lib/`, which is what lets a box
-enable any one of them alone, and a test pins the copies to one
-canonical file in byre's tree.
+at release. (For byre maintainers: the built-ins work that way -- five
+skills each stage `byre-shared-auth-lib.sh` to `/usr/local/lib/`, and a
+test pins the copies to one canonical file in byre's tree.)
 
 Note the asymmetry, which is easy to trip over: a USER's config has a
 `[files]` key with the same name and a different root. Theirs resolves
@@ -121,7 +120,7 @@ their own `dockerfile_post` can read it (project files land in the
 project block, after `dockerfile_pre` has already been emitted -- the
 COPY-before-raw property above is yours, not theirs); yours resolves
 against your package and delivers its payload. A user cannot override
-what your skill bakes in -- the config editor shows your files on a
+what your skill builds in -- the config editor shows your files on a
 read-only **Skill files** screen, attributed to you, and the way to
 change them is `byre skill fork`.
 
@@ -135,21 +134,21 @@ editor with the name.
 A skill declares the storage it needs with `[[volumes]]` -- `name`,
 `role` (`cache` or `state`), `target`. Two properties are worth deciding
 rather than defaulting through. `scope = "machine"` makes it one volume
-per user per machine, mounted by every project that declares it (ADR
-0017); the shared-auth companions' identity volumes are the case it
-exists for. `sharing = "exclusive"` declares the volume single-writer
-(ADR 0054): worktree boxes of one project run **concurrently** and mount
+per user per machine, mounted by every project that declares it; the
+shared-login skills' volumes are the case it exists for.
+`sharing = "exclusive"` declares the volume single-writer: worktree
+boxes of one project run **concurrently** and mount
 the identical volume set, so if two holders would corrupt your data --
 an embedded database, an index with no locking -- say so and `byre
 develop` refuses the second box instead. The default, `sharing =
 "shared"`, is what every byre volume has always been, and it is the
 right answer for caches and for agent state directories (agents already
-tolerate a shared state dir; that is what ADR 0009 settled). Exclusive
+tolerate a shared state dir). Exclusive
 is project scope only: byre can see this project's live boxes and no
 others.
 
-A skill can wire MCP servers into the box with `[[mcp]]` blocks (ADR
-0033) -- `name` plus a local `command` argv or a remote `url`; ship a
+A skill can wire MCP servers into the box with `[[mcp]]` blocks --
+`name` plus a local `command` argv or a remote `url`; ship a
 local server's binary through the normal `[build]` machinery. List the
 env var NAMES the server consumes (`env = ["GITHUB_TOKEN"]`) -- never
 values; the user supplies those via `env_from_host`/`[env]`, and status
@@ -159,20 +158,20 @@ auth takes `headers = { Authorization = "Bearer ${TOKEN}" }` -- the
 agent skill's wrapper -- expansion parity is part of vouching
 `mcp = "inject"`), so the token itself never enters the declaration. The
 whole url (userinfo and query string included), a local command's argv,
-and any literal header fragment bake into the image like an `[env]`
+and any literal header fragment are built into the image like an `[env]`
 literal -- byre never refuses what you put there, so keep secrets out
 yourself (tokens ride env names / `${NAME}` refs). A remote url's host becomes attributed
 egress (`mcp:<name>`) automatically; declare extra hosts (an OAuth
 authorize endpoint) in the block's own `egress`. Users can drop one of
 your servers without disabling the whole skill via `!name` in their
-config's mcp list. The declared set bakes to `/etc/byre/mcp.json`;
+config's mcp list. The declared set is built in at `/etc/byre/mcp.json`;
 delivery into the agent session is the agent skill's job (any agent
 that vouches `mcp = "inject"` in its skill.toml), so a toolkit skill
 declares servers and stays agent-agnostic.
 
 A skill can also ship **Claude Skills** (Anthropic's agent-skill format:
 a directory whose root holds a `SKILL.md`) with `[[claude_skills]]`
-blocks (ADR 0039) -- `name` plus `from`, a directory relative to the
+blocks -- `name` plus `from`, a directory relative to the
 skill dir:
 
 ```toml
@@ -181,7 +180,7 @@ name = "review-loop"                # must equal the SKILL.md frontmatter name
 from = "claude-skills/review-loop"
 ```
 
-The dir is validated at bake (frontmatter `name`/`description`, 64-file /
+The dir is checked at image build (frontmatter `name`/`description`, 64-file /
 8 MiB bounds, no symlinks) and delivered to the agent session bare (the
 agent sees `/review-loop`). Users can drop one of your Claude Skills
 without disabling the whole skill via `!name` in their config's
@@ -227,12 +226,12 @@ it -- the adopted copy *shadows* the snapshot: `list` shows `local
 (shadows installed <version>)`, boxes build from your working copy, and
 removing the link falls back to the snapshot. The release loop is then:
 edit in the repo, bump `version`, `pack <id> -o <repo>/skill.toml`,
-commit and tag. (ADR 0055.)
+commit and tag.
 
 Templates get the identical verb set (`byre template ...`). Templates
 are *shape* (base image, packages, egress offers); they never reference
 other packages -- composition belongs in a preset. Named layers
-(`~/.byre/layers/`, ADR 0035) are the other thing entirely: user-authored
+(`~/.byre/layers/`) are the other thing entirely: user-authored
 LOCAL files, never distributed packages, and they may compose freely
 (skills, agent, `[sources]`, everything but `template`).
 

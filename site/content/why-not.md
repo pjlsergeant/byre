@@ -7,20 +7,23 @@ byre is a thin layer over the Docker or Podman you already run, and
 every alternative below has a real answer. But one difference cuts
 across all of them: **byre brings your environment with you, per
 folder.** Your skills, templates, packages, agent logins, and creature
-comforts arrive in every box automatically -- isolation is table
-stakes, and the comfortable half is what nothing else on this list
-does. With that said, the specifics:
+comforts arrive in every box automatically, and the box stays easy to
+change: a package or a mount is a few keys in `byre config`, a
+screenshot is one `byre deliver`, a second agent is one `byre worktree`.
+The specifics (facts about other products as of 2026-07-03):
 
 **…raw Docker?** Nothing -- and byre never takes it away. You'd just be
 hand-rolling what it generates: host-matched file ownership, per-project
 agent login that survives rebuilds, templates, a clean reset. If you want to
-stop using byre, `byre dockerfile` prints your exit.
+stop using byre, its build context is an ordinary Dockerfile and its files,
+and `byre dockerrun` prints the run command
+([how to leave](/docs/how-do-i/recovery/#stop-using-byre)).
 
 **…Docker Sandboxes™?** Commercial product with a hosted control plane (you
 sign in) and paid tiers. Not open source. *(But it gives you kernel-level
 microVM isolation, and we don't.)*
 
-**…your agent's built-in sandbox?** All-or-nothing file isolation, on your real machine, wearing your identity. Env vars and credentials come along by default, so a stray `git push` goes out as *you*. byre's box contains nothing that you didn't put in it.
+**…your agent's built-in sandbox?** All-or-nothing file isolation, on your real machine, wearing your identity. Env vars and credentials come along by default, so a stray `git push` goes out as *you*. byre's box starts with your project folder and only what you add -- each addition listed by `byre status` -- plus your git name and email, `TERM`, and your timezone.
 
 **…nothing -- just keep YOLOing on the host?** The host is the incumbent:
 zero setup, and nothing bad has happened yet. But the agent works as you,

@@ -112,9 +112,9 @@ func exitCodeSection() string {
 		"| Code | Meaning |\n|---|---|\n"+
 		"| `0` | Success. For `byre deliver` and `byre grab`, that means bytes landed. |\n"+
 		"| `1` | byre failed, with the reason on stderr. Also every nothing-was-delivered outcome -- a cancelled picker, an empty paste, an ambiguous box set with no terminal. |\n"+
-		"| `2` | You typed it wrong: an unknown flag, a bad argument count. One known exception, recorded rather than fixed: a panic on a goroutine other than the main one ends the process through Go's runtime, which also exits `2` -- byre cannot recover another goroutine's panic to re-code it. A Go panic trace on stderr, rather than a usage message, is what tells you which happened. |\n"+
+		"| `2` | You typed it wrong: an unknown flag, a bad argument count. (A rare byre crash can also exit `2`; a Go panic trace on stderr instead of a usage message tells you which.) |\n"+
 		"| `%d` | `byre develop` declined to start: a session is already live in this directory, or a live box of this project is holding a volume declared `sharing = \"exclusive\"` (or byre could not establish that none is). `reset` and `forget` decline the same situation with `1` -- a deliberate asymmetry, since only `develop` has a code to spare. |\n"+
-		"| `%d` | `byre deliver --boxes` reached part of the pool but not all of it. |\n"+
+		"| `%d` | Used only by byre's own internal box listing for remote delivery: it listed some of the boxes but not all of them. |\n"+
 		"| `%d` | byre crashed. That is a bug in byre; the report is on stderr and we would like to see it. |\n\n"+
 		"### What `byre develop` does differently\n\n"+
 		"Once the box has actually run, **whatever status the agent's own process\n"+

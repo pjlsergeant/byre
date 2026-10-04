@@ -188,7 +188,7 @@ func TestOnboardSharedAuthFlag(t *testing.T) {
 	p3, proj3 := onboardPaths(t)
 	s3, _, _ := testStreams("", true)
 	_, err = onboardIfNeeded(s3, proj3, p3, "none", "grok", &yes)
-	if err == nil || !strings.Contains(err.Error(), "no ready shared-auth companion") {
+	if err == nil || !strings.Contains(err.Error(), "no shared-login skill ready") {
 		t.Fatalf("--shared-auth for a companion-less agent must refuse loudly: %v", err)
 	}
 	if _, serr := os.Stat(filepath.Join(p3.Dir, "byre.config")); !os.IsNotExist(serr) {
@@ -550,7 +550,7 @@ func TestOnboardSkipQuestionsUsesStoredAnswersAndSaysSo(t *testing.T) {
 	if strings.Contains(out, onboard.SharedAuthPrompt("claude")) {
 		t.Errorf("skip_questions must not ask the shared-auth question:\n%s", out)
 	}
-	for _, want := range []string{"without asking", "skip_questions", "shared credentials enabled"} {
+	for _, want := range []string{"without asking", "skip_questions", "shared login enabled"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("acting on skip_questions must be said out loud, missing %q:\n%s", want, out)
 		}
@@ -751,10 +751,10 @@ func TestSharedAuthFlagTellsAmbiguityFromAbsence(t *testing.T) {
 	if err == nil {
 		t.Fatal("two claimants must refuse --shared-auth")
 	}
-	if strings.Contains(err.Error(), "no ready shared-auth companion") {
+	if strings.Contains(err.Error(), "no shared-login skill ready") {
 		t.Fatalf("an ambiguity reported as an absence: %v", err)
 	}
-	for _, want := range []string{"claim", "aa-auth", "claude-shared-auth"} {
+	for _, want := range []string{"offer a shared login", "aa-auth", "claude-shared-auth"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal must name the rivals, missing %q: %v", want, err)
 		}
@@ -765,7 +765,7 @@ func TestSharedAuthFlagTellsAmbiguityFromAbsence(t *testing.T) {
 	p2, proj2 := onboardPaths(t)
 	s2, _, _ := testStreams("", true)
 	_, err = onboardIfNeeded(s2, proj2, p2, "none", "grok", &yes)
-	if err == nil || !strings.Contains(err.Error(), "no ready shared-auth companion") {
+	if err == nil || !strings.Contains(err.Error(), "no shared-login skill ready") {
 		t.Fatalf("no claimant at all must still say so: %v", err)
 	}
 }

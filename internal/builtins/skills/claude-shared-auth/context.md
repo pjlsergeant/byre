@@ -1,7 +1,7 @@
 ## Shared Claude login (claude-shared-auth)
 
 This box authenticates Claude with a machine-wide token shared by every
-byre project on this machine: the launcher exports
+opted-in byre box on this machine: the launcher exports
 `CLAUDE_CODE_OAUTH_TOKEN` from `~/.byre-identity/claude/token`. The token
 was minted with `claude setup-token`, is scoped to inference only, and
 lasts about a year. Caveat on precedence: `/status` claims the env token

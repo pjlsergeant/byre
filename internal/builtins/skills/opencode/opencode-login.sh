@@ -119,7 +119,7 @@ trap 'echo; echo "byre: opencode login skipped. To do it later, open another ter
 echo ""
 echo "=== byre: first-run OpenCode login ==="
 if [ -n "$shared_auth" ]; then
-  echo "Pick a provider below; stored machine-wide (shared-auth: all your byre projects). Ctrl-C to skip."
+  echo "Pick a provider below; stored in your shared login, used by every byre project that opts in. Ctrl-C to skip."
 else
   echo "Pick a provider below; stored per-project, survives rebuilds. Ctrl-C to skip."
 fi

@@ -102,7 +102,7 @@ func TestMCPAddReopensClosure(t *testing.T) {
 	if len(cfg.MCPs) != 1 || cfg.MCPs[0].Name != "github" {
 		t.Fatalf("closure must be re-opened by the add: %+v", cfg.MCPs)
 	}
-	if !strings.Contains(errw.String(), "closure was removed") {
+	if !strings.Contains(errw.String(), "the add turns it back on") {
 		t.Errorf("re-open must be disclosed: %s", errw)
 	}
 }
@@ -149,7 +149,7 @@ func TestMCPRemoveClosureSmart(t *testing.T) {
 	if len(cfg.MCPs) != 1 || cfg.MCPs[0].Name != "!inherited" {
 		t.Fatalf("inherited remove must write the closure: %+v", cfg.MCPs)
 	}
-	if !strings.Contains(errw.String(), "closed mcp inherited") {
+	if !strings.Contains(errw.String(), "turned off mcp inherited") {
 		t.Errorf("closure path must be disclosed: %s", errw)
 	}
 
@@ -165,7 +165,7 @@ func TestMCPRemoveClosureSmart(t *testing.T) {
 	if len(cfg.MCPs) != 1 || cfg.MCPs[0].Name != "!inherited" {
 		t.Fatalf("override remove must delete AND close: %+v", cfg.MCPs)
 	}
-	if !strings.Contains(errw.String(), "AND closed the name") {
+	if !strings.Contains(errw.String(), "AND turned the name off") {
 		t.Errorf("double action must be disclosed: %s", errw)
 	}
 
@@ -272,8 +272,8 @@ command = ["srv"]
 	if len(cfg.MCPs) != 1 || cfg.MCPs[0].Name != "!own" {
 		t.Fatalf("entry must be deleted AND the guaranteeing closure written: %+v", cfg.MCPs)
 	}
-	if out := errw.String(); !strings.Contains(out, "couldn't verify lower layers/skills") ||
-		!strings.Contains(out, "inert if nothing else declares own") {
+	if out := errw.String(); !strings.Contains(out, "couldn't check your layers, defaults and skills") ||
+		!strings.Contains(out, "does nothing if nothing else declares own") {
 		t.Errorf("uncertainty disclosure missing: %s", out)
 	}
 }

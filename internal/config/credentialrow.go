@@ -75,11 +75,11 @@ const ReservedCredentialItem = "manifest"
 // under, and not under a name bash owns (the launcher would refuse it).
 func ValidateCredentialKey(key string) error {
 	if key == ReservedCredentialItem {
-		return fmt.Errorf("%s %s: %q is reserved — a credential travels to the box under its config key, and byre's own export manifest travels under that name; rename the row (byre credentials unset %s, then set it under another key)",
+		return fmt.Errorf("%s %s: %q is reserved — a credential travels to the box under its config key, and byre's own export manifest travels under that name; choose a different key (a row already stored under this one comes out with: byre credentials unset %s)",
 			EnvFromHostTable, key, ReservedCredentialItem, key)
 	}
 	if BashOwnsName(key) {
-		return fmt.Errorf("%s %s: bash owns this name; rename the row (byre credentials unset %s, then set it under another key)",
+		return fmt.Errorf("%s %s: bash owns this name; choose a different key (a row already stored under this one comes out with: byre credentials unset %s)",
 			EnvFromHostTable, key, key)
 	}
 	return nil

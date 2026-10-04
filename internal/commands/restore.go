@@ -788,7 +788,7 @@ func (rr *restoreRun) renderFromBackup(w io.Writer) {
 		case p.undeclared[name]:
 			return "   (this project's set does not declare it)"
 		case p.cache[name]:
-			return "   (this project's set declares it a cache volume; poured all the same)"
+			return "   (this project's set declares it a cache volume; unpacked all the same)"
 		}
 		return ""
 	}
@@ -873,9 +873,9 @@ func (rr *restoreRun) commit() error {
 	}
 	if !has {
 		if perr := rr.r.ImagePull(rr.base); perr != nil {
-			return fmt.Errorf("pulling %s to pour this backup's volumes (%s): %w", rr.base, rr.r.Engine(), perr)
+			return fmt.Errorf("pulling %s to unpack this backup's volumes (%s): %w", rr.base, rr.r.Engine(), perr)
 		}
-		dataf(rr.s.Err, "byre: pulled %s to pour the volumes; it stays, as any pull does.\n", rr.base)
+		dataf(rr.s.Err, "byre: pulled %s to unpack the volumes; it stays, as any pull does.\n", rr.base)
 	}
 	// The pour command itself, complete, against a scratch directory, fed a
 	// valid empty archive -- before a single byte of project state is written.
@@ -982,7 +982,7 @@ func (rr *restoreRun) pour(logical string) error {
 			noteHelperMayStillRun(rr.s.Err, rr.r, rr.runID, logical, rr.cleanupWait)
 			dataf(rr.s.Err, "byre: the volume byre was filling can only be removed once it is gone — the rollback below tries now and names the volume if the removal failed.\n")
 		}
-		return rr.failed(logical, fmt.Errorf("cancelled while pouring volume %s", logical))
+		return rr.failed(logical, fmt.Errorf("cancelled while unpacking volume %s", logical))
 	}
 	rr.poured = append(rr.poured, logical)
 	return nil

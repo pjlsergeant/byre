@@ -620,11 +620,12 @@ func (m model) writeRekey(current, newPw string) model {
 func (m model) viewCredRekey() string {
 	var b strings.Builder
 	b.WriteString(focusStyle.Render("Change this file's credentials passphrase") + "\n\n")
-	b.WriteString("This changes the passphrase only. Every credential value row stays\n" +
-		"byte-identical — that is what keeps drift honest. The old passphrase\n" +
-		"stops working.\n\n" +
-		"There is no recovery: a forgotten passphrase means unsetting each row\n" +
-		"and setting its value again.\n\n")
+	b.WriteString("This changes the passphrase only. The stored values are not re-encrypted,\n" +
+		"and the old passphrase stops working.\n\n" +
+		"There is no recovery. If you forget it: remove every credential in\n" +
+		"this file (byre credentials unset), delete the [credentials] section\n" +
+		"from the file by hand, then set the values again -- the first set\n" +
+		"asks you to choose a passphrase.\n\n")
 	if d := m.creds.Disclosure(); d != "" {
 		b.WriteString(warnStyle.Render("⚠ "+d) + "\n\n")
 	}

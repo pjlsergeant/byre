@@ -1,5 +1,18 @@
 # docker-host: host Docker daemon access
 
+**To enable it:** turn on `docker-host` in the **Skills** section of
+`byre config` and relaunch. The box then has the Docker CLI (with
+compose and buildx) talking to your host's daemon:
+
+```sh
+# inside the box
+docker ps                     # your host's containers
+docker compose up -d          # a compose stack in /workspace, run by the host daemon
+```
+
+Read the rest of this page before you do: the grant is much larger than
+it looks.
+
 The `docker-host` skill grants the box access to the **host's Docker
 daemon** via `/var/run/docker.sock`. It is the ergonomic form of a grant
 already expressible by hand (mount + CLI + group); the skill bundles that
@@ -48,8 +61,9 @@ hole.
 
 `docker volume ls` plus mounting `byre-machine-u<uid>-*` reads other
 projects' state and every shared-auth token on the machine **without
-touching those boxes**. That weakens ADR 0025's per-box scoping
-machine-wide. The agent context for this skill forbids mounting foreign
+touching those boxes**. A shared login is normally reachable only
+from the boxes that opted in to it; with this grant, any box can reach
+every one. The agent context for this skill forbids mounting foreign
 volumes; the skill does not enforce that -- it is guidance against the
 accident class.
 
@@ -63,10 +77,10 @@ of them. Clean up what you create; label it so it is attributable.
 
 - **Yes:** the agent's job *is* containers (building images, driving
   compose stacks, debugging against a real daemon).
-- **Prefer not, when compose-deps alone are enough:** daemon control is a
-  much larger grant than dependencies need. Service sidecars would cover
-  that case without this grant, but they are not built yet (see the project
-  TODO), so today the choice is this grant or none.
+- **Prefer not, when you only need dependency services** (a database, a
+  queue): daemon control is a much larger grant than that needs. byre
+  has no narrower way to run them yet, so today the choice is this grant
+  or none.
 
 ## Compose project names
 
@@ -84,7 +98,6 @@ hole. Every `byre status` row still describes what byre built, and holds
 socket in one place -- including attacks not yet enumerated.
 
 See also: the security model at <https://getbyre.com/docs/security-model/>
-(daemon access is root-equivalent),
-`docs/adr/0027-docker-host-daemon-access.md` (the design record), the
-skill's agent context (`byre skill inspect docker-host`, or the display
-mirror at `~/.byre/bundled/skills/docker-host/context.md`).
+(daemon access is root-equivalent), and the instructions the skill gives
+the agent (`byre skill inspect docker-host`, or the readable copy at
+`~/.byre/bundled/skills/docker-host/context.md`).

@@ -19,7 +19,7 @@
 # No token = clean degrade: the env hook exports nothing and Claude falls back
 # to this project's own in-box login, exactly as without this skill.
 
-description = "Share one Claude login across all your projects (machine-wide token)."
+description = "Shared login for Claude: one login (a long-lived token) for every project that opts in."
 
 # Offerable at onboarding: when claude is picked as the agent, the first-run
 # picker offers to opt that box into the shared credentials (ADR 0025).

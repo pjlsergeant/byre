@@ -27,7 +27,7 @@
 # The grok skill's own login hook stands down when GROK_AUTH_PROVIDER_COMMAND
 # is set — this skill owns login UX for shared-auth boxes.
 
-description = "Share one Grok login across all your projects (auth broker on grok's external-auth seam; ADR 0036)."
+description = "Shared login for Grok: one login for every project that opts in. Not yet offered at onboarding; enable it by hand."
 
 # NOT yet shared_auth_for = "grok" (the ADR 0025 onboarding offer): declaring
 # that key vouches the mechanism is field-verified, and the one gate that

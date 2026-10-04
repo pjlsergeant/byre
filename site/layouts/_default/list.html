@@ -5,18 +5,22 @@
     <h1>{{ .Title }}</h1>
     {{ .Content }}
     {{ $docs := .Pages.ByWeight }}
+    {{ with where $docs "Params.reference" "!=" true }}
     <h2>User documentation</h2>
     <ul>
-      {{ range where $docs "Params.reference" "!=" true }}
+      {{ range . }}
       <li><a href="{{ .RelPermalink }}">{{ .Title }}</a>{{ with .Description }} -- {{ . }}{{ end }}</li>
       {{ end }}
     </ul>
+    {{ end }}
+    {{ with where $docs "Params.reference" true }}
     <h2>Reference</h2>
     <ul>
-      {{ range where $docs "Params.reference" true }}
+      {{ range . }}
       <li><a href="{{ .RelPermalink }}">{{ .Title }}</a>{{ with .Description }} -- {{ . }}{{ end }}</li>
       {{ end }}
     </ul>
+    {{ end }}
   </article>
 </div>
 {{ end }}

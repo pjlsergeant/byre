@@ -316,7 +316,7 @@ func (m model) viewCredText() string {
 		for _, note := range []string{
 			"Visible replacement",
 			"Your draft will be shown without masking: anyone watching or recording can read it. Stored credentials are never loaded; no plaintext editor file is created.",
-			"Use bracketed paste. Invalid UTF-8/U+FFFD can be lost; binary files need CLI input and an existing identity (see configuration reference).",
+			"Use bracketed paste. Invalid UTF-8/U+FFFD can be lost; binary files need CLI input and an existing identity (see the config file reference).",
 		} {
 			paragraphs = append(paragraphs, strings.Join(wrapLine(note, m.width), "\n"))
 		}

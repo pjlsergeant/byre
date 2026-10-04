@@ -264,7 +264,7 @@ func TestStatusConfigEnvSurvivesARecord(t *testing.T) {
 	var b strings.Builder
 	renderStatusTest(&b, s, tierFull)
 	out := b.String()
-	assertRow(t, out, "Env", "CGO_ENABLED, GOFLAGS  (baked into the image)")
+	assertRow(t, out, "Env", "CGO_ENABLED, GOFLAGS  (built into the image)")
 	if got := strings.Join(statusRows(out)["Box env"], " "); strings.Contains(got, "CGO_ENABLED") {
 		t.Errorf("Box env is the -e argv side and must not restate baked keys, got %q", got)
 	}

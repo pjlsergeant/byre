@@ -1,162 +1,157 @@
 ---
-title: Configuration reference
+title: Config file reference
 weight: 35
-description: the cascade, its merge rules, and the complete key vocabulary
+description: every config key, how the files layer, and their merge rules
 params:
   reference: true
 ---
 
-The [configuration editor](/docs/configuration/) and your text editor
-write the same files: a cascade of TOML that byre resolves at every
-develop. This page is the complete contract.
+You shouldn't need this page to configure byre: [`byre config`](/docs/configuration/)
+edits everything on it. It's for reading or hand-editing the files
+themselves -- which is also what an agent does under
+`byre develop --self-edit`.
+
+The editor and your text editor write the same files: a cascade of TOML
+that byre resolves at every develop.
 
 ## The cascade
 
 ```text
-~/.byre/default.config              your personal baseline
+~/.byre/default.config              your personal defaults
 ~/.byre/templates/<name>/           template config (+ optional files)
-~/.byre/layers/<name>/layer.config  named layers, pulled in via `extends`
-~/.byre/projects/<id>/byre.config   this project's overrides (host-side)
+~/.byre/layers/<name>/layer.config  shared layers, pulled in via `extends`
+~/.byre/projects/<id>/byre.config   this project's config
 ```
 
-Layers merge in that order -- defaults, template, the `extends` chain
-(root first), project -- and the last layer to speak wins:
+They merge in that order -- defaults, template, the `extends` chain
+(the furthest parent first), project -- and the last one to speak wins:
 
-- **Scalars override.** A later layer's `base` or `engine` replaces an
+- **Scalars override.** A later file's `base` or `engine` replaces an
   earlier one's -- `seed_prefs` included: an explicit `false` in a later
-  layer turns an inherited opt-in off; leaving it unset inherits.
+  file turns an inherited opt-in off; leaving it unset inherits.
 - **Lists union; entries with an identity replace.** `skills`, `apt` and
-  `egress` accumulate across layers. Anything with an identity replaces
+  `egress` accumulate across files. Anything with an identity replaces
   the inherited entry of the same identity instead: mounts by target,
   volumes and the `[[mcp]]`/`[[claude_skills]]`/`[[context]]`
   declarations by name, ports by container port.
-- **A later layer can remove an inherited entry:** `"!name"` for named
-  lists (skills, apt, volumes; mounts by target), and
-  `remove = true` for ports (keyed by container port). `!host` entries
-  in `egress` are closures: they subtract from the final derived
+- **A later file can remove an inherited entry:** `"!name"` for named
+  lists (skills, apt, volumes; mounts by target; `[[mcp]]`,
+  `[[claude_skills]]` and `[[context]]` entries by name -- `name =
+  "!github"`), and `remove = true` for ports (keyed by container port).
+  An `!name` on an MCP server or Claude Skill also removes one a skill
+  declared. `!host` entries in `egress` subtract from the final
   allowlist, skill-declared endpoints included.
 - **`env` has no unset** -- override the value instead.
+  `[env_from_host]` rows are switched off with `KEY = ""`.
 - **Raw blocks** (`dockerfile_pre`, `dockerfile_post`, `run_args`) are
   append-only unions: no per-line removal.
 
-byre reads config only from its host-side store (`~/.byre`), never from
-inside the project -- the project mount is read-write, so the agent could
-edit a config that lived there. The one repo-side artifact is a
-**preset** (below), and it is inert until you apply it.
+byre reads config only from its store (`~/.byre`), never from inside
+the project -- the project mount is read-write, so the agent could edit
+a config that lived there. The one file in the repo is a **preset**
+(below), and it does nothing until you apply it.
 
 ## Key reference
 
-The complete vocabulary. Everything here is legal in any layer, with the
-exceptions noted inline.
+Every key is legal in any of the files, except where an entry says
+otherwise. Template files (`template.config`) never carry `skills`,
+`agent`, `sources` or `extends`: a template is the shape of a box, and
+choosing what goes in it belongs to a project, a layer or a preset.
 
-**Composition**
+### Composition
 
 - `engine` -- `"auto"` (default: docker if present, else podman),
   `"docker"`, or `"podman"`.
-- `template` -- which `~/.byre/templates/<name>` to layer in. Project
-  config only -- banned in layers and template configs.
-- `agent` -- `"claude"`, `"codex"`, `"gemini"`, `"grok"`, or
-  `"opencode"`: whose command launches in the foreground. Implicitly
-  enables that agent's skill. `byre develop -a <name>` overrides it for
-  one run -- same implicit enable, nothing written, no shared auth.
+- `template` -- which template to build on (`"go"`, a local
+  `"my-node"`, or an installed `"owner/name"`); `"none"` for no
+  template. It selects the template only in a project config; in
+  `default.config` it's your favourite, pre-selected by the first-run
+  picker, and it shapes no box. Not allowed in layers or templates.
+- `agent` -- which agent launches in the foreground: `"claude"`,
+  `"codex"`, `"gemini"`, `"grok"`, `"opencode"`, any other skill that
+  defines an agent command (yours or an installed one), or
+  `"none"` for no agent (the box opens a shell instead). Implicitly
+  enables that agent's skill. In `default.config` it's your favourite,
+  like `template`. `byre develop -a <name>` overrides it for one run --
+  same implicit enable, nothing written, and never a shared-login skill.
+  Not allowed in templates.
 - `base` -- the `FROM` image (Debian-derived).
 - `extends` -- name this file's one parent layer. Chains are linear and
-  walked to the root; cycles fail loudly. Legal in a project config or a
-  layer; banned in templates and the default config.
+  walked to the end; a loop is an error. Legal in a project config or a
+  layer; not allowed in templates or the default config.
 - `skills` -- enabled skills, by name (bundled bare: `"firewall"`;
-  installed qualified: `"owner/name"`).
-- `sources` -- `id -> { uri, digest }` acquisition hints for packages a
-  preset references. Never fetched silently: `preset apply` and `byre
-  restore` use them to chauffeur consented installs; everywhere else
-  they're only printed as install commands.
+  installed qualified: `"owner/name"`). Not allowed in templates.
+- `sources` -- `id -> { uri, digest }` install hints for packages a
+  config or preset names. Never fetched on their own: `preset apply` and
+  `byre restore` offer to install from them, after asking; everywhere
+  else they're only printed as install commands. Not allowed in
+  templates.
 
-**Grants** (each live entry shows in `byre status`)
+### Grants
+
+Each live entry shows in `byre status`.
 
 - `[[mounts]]` -- `host`, `target`, `mode` (`"ro"` default, `"rw"`),
   `disabled` (kept and shown, but not bound). Extra host folders beyond
   the project.
-- `[[ports]]` -- `container` (required), `host` (defaults to mirror),
-  `interface` (defaults to `127.0.0.1` -- localhost-only unless you
-  loudly say otherwise). Publishes a box port to the host.
-- `[env_from_host]` -- the deliberate host-to-box value channel:
-  `KEY = "env:HOST_VAR"` (a host env var, at runtime),
-  `KEY = "git:config.key"` (from `git config`), `KEY = "tz:"` (your
-  timezone), `KEY = "cwd:"` (the host directory the box's `/workspace`
-  comes from -- the project dir, and under `byre worktree` the worktree --
-  so the agent can name host paths for the files it is editing),
-  `KEY = ""` (disable an inherited entry).
-  Values resolve at
-  launch and are never baked into the image. Git identity, `TERM`, and
-  `TZ` pass through by default. The `BYRE_` prefix is reserved and
-  refused here too -- a passthrough lands in the box's environment
-  exactly as an `[env]` literal does, so the same reservation applies;
-  the deliberate-override route is the `run_args` one below.
-  Two more sources make a row a **project credential** rather than a
-  host passthrough -- a value this config carries itself, encrypted:
-  `KEY = "encrypted:<blob>"` arrives as an environment variable, and
-  `KEY = "encrypted-file:<blob>"` arrives as a file on the session
-  tmpfs with `KEY` holding its path. You never type those rows: `byre
-  credentials set KEY` writes one; its input is a single-line masked terminal
-  prompt or piped stdin, never a command-line
-  argument. The configuration editor's Env screen writes the same encrypted
-  row through a masked single-line field; `^e` opens an **unmasked** multiline
-  draft after a warning. It preserves tabs, CRs and trailing newlines without
-  plaintext editor files. Enter inserts a newline in the editor and never
-  saves the value form. Editor `^s` returns a hidden draft; Esc discards
-  editor changes. Form `^s` saves only that credential, with passphrase
-  confirmation on a file's first credential. Use terminal bracketed paste,
-  not Ctrl-V's host clipboard lookup.
-  Check the LF (`↵`) and CR (`␍`) markers: terminals can change pasted line
-  endings before byre receives them; the editor does not normalize them.
-  Blue markers display CR/LF as line breaks (CRLF once) and tabs as guides
-  to eight-column stops, without changing the stored bytes.
-  For byte-exact **file-kind** input, use `byre credentials set KEY --file < path`.
-  `--file` selects file-kind delivery (KEY holds a tmpfs path), not just
-  reading from a file. For env-kind CLI input, omit `--file`; the CLI removes
-  one trailing LF from piped env values. The Env editor preserves it instead.
-  This needs an identity in the target file already. If absent, first save
-  a temporary text value under the intended KEY in that file's Env editor,
-  completing the passphrase prompt; then run the piped command to replace
-  that same KEY before launching. For a layer, add `--layer NAME` to the
-  piped command so it targets the same file.
-  `KEY = ""` in a nearer layer disables an
-  inherited credential like any other row. An env-kind value must be
-  NUL-free and at most 64 KiB; the file-kind ceiling is 256 KiB.
-- `[credentials]` -- written by `byre credentials`, not by hand: the
-  `identity` that opens THIS file's encrypted rows (an age key wrapped
+- `[[ports]]` -- `container` (required), `host` (defaults to the same
+  number), `interface` (defaults to `127.0.0.1` -- localhost only unless
+  you choose a wider one). Publishes a box port to the host.
+- `[env_from_host]` -- host values passed into the box at launch:
+  `KEY = "env:HOST_VAR"` (a host env var), `KEY = "git:config.key"`
+  (from `git config`), `KEY = "tz:"` (your timezone), `KEY = "cwd:"`
+  (the host directory the box's `/workspace` comes from -- the project
+  dir, and under `byre worktree` the worktree -- so the agent can name
+  host paths for the files it is editing), `KEY = ""` (switch off an
+  inherited entry). Values resolve at launch and are never built into
+  the image. Git identity, `TERM`, and `TZ` pass through by default.
+  Names starting `BYRE_` are refused here, as in `[env]`; the way to set
+  one deliberately is the `run_args` route below.
+
+  Two more sources make a row a **project credential** -- a value this
+  config carries itself, encrypted: `KEY = "encrypted:<blob>"` arrives
+  as an environment variable, and `KEY = "encrypted-file:<blob>"`
+  arrives as a file on a temporary in-memory filesystem, with `KEY`
+  holding its path. You never type those rows: `byre credentials set
+  KEY` (or source `credential` on the editor's **Env vars** screen)
+  writes one. An env-kind value must be NUL-free and at most 64 KiB; a
+  file-kind one at most 256 KiB. Setting and recovering credentials,
+  step by step:
+  [the credentials recipe](/docs/how-do-i/configure/#use-my-api-key-instead-of-an-agent-login).
+- `[credentials]` -- written by `byre credentials`, never by hand
+  (except to delete it after a
+  [forgotten passphrase](/docs/how-do-i/recovery/#recover-from-a-forgotten-credentials-passphrase)):
+  the `identity` that opens THIS file's encrypted rows (a key wrapped
   under your passphrase) and the cleartext `recipient` new values are
-  encrypted to. The block belongs to the physical file and never merges
+  encrypted to. The block belongs to its own file and never merges
   through the cascade, so a project config can never open a layer's
   rows. `byre credentials rekey` changes the passphrase and leaves every
-  stored value byte-identical.
-  Delivery is **blocking**: byre asks for one passphrase per config file
-  that contributes a credential, root-most first, and any failure to
-  unlock or decrypt stops the launch naming the file, the row, and the
-  remedy. `byre develop --credentials=skip` launches deliberately
-  without them; `--credentials=stdin` reads passphrases from stdin, one
-  per line.
-- `egress` -- firewall allowlist extensions, `"host[:port]"` (port
-  defaults to 443); `"!host[:port]"` closes a door, even a
-  skill-declared one. Only meaningful with a network-posture skill
-  enabled.
-- `egress_offered` -- declared-but-closed convenience doors; always
-  inert until the config UI opens one into `egress`.
+  stored value byte-identical. Delivery is **blocking**: byre asks for
+  one passphrase per config file that contributes a credential, the
+  furthest parent first, and any failure to unlock or decrypt stops the
+  launch, naming the file, the row, and the remedy. `byre develop
+  --credentials=skip` launches deliberately without them;
+  `--credentials=stdin` reads passphrases from stdin, one per line.
+- `egress` -- hosts the firewall lets the box reach, `"host[:port]"`
+  (the port defaults to 443); `"!host[:port]"` closes one, even one a
+  skill declared. Only takes effect with a firewall skill enabled.
+- `egress_offered` -- hosts suggested but closed; nothing opens until
+  you open one in `byre config`, which writes it into `egress`.
 
-**Build** (baked into the image)
+### Build (built into the image)
 
-- `apt` -- packages to install.
-- `[env]` -- literal env vars. **Baked into the image**: `docker
-  history` shows them and they outlive `byre reset`, so never put
-  secrets here -- credentials belong to the agents' own login flows (or
-  `env_from_host` for runtime values). The `BYRE_` prefix is reserved
-  (those variables parameterize byre's own launch machinery) and
-  refused in both user channels, here and in `[env_from_host]`; to
-  override one deliberately use
-  `run_args = ["-e", "BYRE_X=..."]`, which `byre status` shows verbatim
-  while degrading the claims it affects.
-- `[files]` -- stages a project file into the build, so a
-  `dockerfile_post` line can use it. The build context holds nothing of
-  your project otherwise, so this is what makes the standard
+- `apt` -- Debian packages to install.
+- `[env]` -- literal env vars. **Built into the image**: `docker
+  history` shows them and they outlive `byre reset`, so they're for
+  configuration, never secrets -- use `[env_from_host]` (a host value or
+  a project credential) for those. Names starting `BYRE_` are refused
+  here and in `[env_from_host]`, because they control byre's own launch
+  machinery; to set one deliberately use `run_args = ["-e",
+  "BYRE_X=..."]`, which `byre status` shows verbatim while qualifying
+  the claims it affects.
+- `[files]` -- copies a project file into the build, so a
+  `dockerfile_post` line can use it. Nothing of your project is in the
+  build otherwise, so this is what makes the standard
   dependency-caching pattern possible:
 
   ```toml
@@ -165,107 +160,113 @@ exceptions noted inline.
   ```
 
   The install then happens once per build and is cached in the image,
-  rather than at every launch. Files are COPY'd in the project block,
+  rather than at every launch. Files are copied in the project block,
   after `dockerfile_pre` and before `dockerfile_post` -- so a
   `dockerfile_post` `RUN` can read them and a `dockerfile_pre` one
-  cannot. Sources are **project-relative** (`planFiles`
-  refuses an absolute path, a `..` escape, and a symlink out of the
-  tree); the destination is an absolute path in the image, and what
-  lands there is read-only. It is NOT a way to pull a file in from
-  outside the repo -- that is a mount, or a seeded volume. Note that a
-  destination under `/workspace` is masked by the project bind mount at
-  runtime, and one under a state volume's mountpoint (like `~/.claude`)
-  by the volume.
-- `dockerfile_pre` / `dockerfile_post` -- raw Dockerfile lines, emitted
-  before / after the core block. The build-time raw block, and the
-  honest place for project setup that should happen once per build
-  rather than at every launch.
+  cannot. Sources must be inside the project: absolute paths, `..`, and
+  links out of the project are refused. The destination is an absolute
+  path in the image, and what lands there is read-only. It is NOT a way
+  to pull in a file from outside the repo -- that is a mount, or a
+  seeded volume. A destination under `/workspace` is hidden by the
+  project mount at runtime, and one under a state volume's mountpoint
+  (like `~/.claude`) by the volume.
+- `dockerfile_pre` / `dockerfile_post` -- your own Dockerfile lines.
+  `dockerfile_pre` lines come straight after `FROM`, before byre's core
+  block and the skills; `dockerfile_post` lines come last, after the
+  packages, skills and `[files]` -- the place for project setup that
+  should happen once per build rather than at every launch.
 
-**Runtime**
+### Runtime
 
 - `[[volumes]]` -- named volumes: `name`, `role` (`"cache"` or
-  `"state"`), `target`, optional `scope = "machine"` (per-user
-  machine-wide; default is per-project), optional `seed` for state
-  volumes (`host` path or `literal` + `path`; never on machine scope --
-  a seed populates a fresh state volume exactly once, a copy, never a
-  live share). On the engine the names are legible:
+  `"state"`), `target`, optional `scope = "machine"` (one volume per
+  user per machine, shared by every project that declares it; the
+  default is per project), optional `seed` for state volumes (a `host`
+  path, or `literal` text plus a `path` inside the volume; not for
+  machine scope) -- copied into a fresh state volume exactly once,
+  never a live link. On the engine the names are readable:
   `byre-<project-id>-<name>` for project scope,
   `byre-machine-u<uid>-<name>` for machine scope -- per *user*
-  deliberately, so two users on a shared box never silently share
-  state. Optional `sharing = "exclusive"` declares the volume
-  single-writer: worktree boxes of one project run concurrently and
+  deliberately, so two users on a shared machine never share state by
+  accident. Optional `sharing = "exclusive"` declares the volume
+  single-writer: worktree boxes of one project run at the same time and
   mount the same volumes, so `byre develop` refuses to start a second
   box that would mount it while another holds it (exit `3`). The
-  default, `"shared"`, is what every byre volume has always been.
-  Project scope only -- byre can only see this project's boxes. See
-  [Volumes & state](/docs/volumes-and-state/) for the user-side model.
-- `seed_prefs` -- one-time copy of the agent's curated non-secret pref
-  files into a fresh state volume. Three states, not two (inherit, on,
-  off), so a layer that turns it on can be turned back off downstream.
-- `run_args` -- raw `docker run` flags, appended after byre's own, so
-  yours win. Cap resources (`--cpus`, `--memory`), change networking --
-  anything the engine accepts. byre never parses inside it; posture
-  claims in `byre status` degrade honestly when it's present. One
-  documented footgun: identity-changing flags (`--user`, `--userns`)
-  break the baked-UID ownership model and are unsupported.
+  default is `"shared"`. Exclusive is for project scope only -- byre can
+  only see this project's boxes. See
+  [Volumes & state](/docs/volumes-and-state/) for how volumes behave.
+- `seed_prefs` -- copy the agent's preference files (theme, keybindings
+  -- never a login) from your machine into a fresh agent volume, once.
+  Three states, not two (inherit, on, off), so a layer that turns it on
+  can be turned back off further down.
+- `run_args` -- extra `docker run` flags, added after byre's own, so
+  yours win -- except the labels byre identifies its boxes by, which it
+  always adds last. Cap resources (`--cpus`, `--memory`), change
+  networking -- anything the engine accepts. byre never interprets
+  them; `byre status` qualifies the claims they could affect.
+  User-changing flags (`--user`, `--userns`) break the way byre makes
+  files land owned by you, and aren't supported.
 
-**Agent session wiring** (declarations, not grants -- see them with
-`byre mcp list` / `byre claude-skill list`)
+### Agent session wiring
 
-- `[[mcp]]` -- an MCP server: `name`, then either `command` (argv, local
-  stdio) or `url` (remote); `env` names the variables it may consume
-  (names, never values), `headers` templates (`${NAME}`) expand at
-  launch, `egress` adds hosts beyond the URL when the firewall is on.
+Declarations, not grants -- list them with `byre mcp list`,
+`byre claude-skill list` and `byre context list`.
+
+- `[[mcp]]` -- an MCP server: `name`, then either `command` (argv, run
+  in the box) or `url` (remote); `env` names the variables it may use
+  (names, never values); `headers` values are templates (`${NAME}`)
+  filled in at launch; `egress` adds hosts beyond the URL when the
+  firewall is on. Delivered to Claude, Codex and OpenCode.
 - `[[claude_skills]]` -- a Claude Skill: `name` + `path` to a host
-  directory whose root holds `SKILL.md`. (A skill.toml contribution
-  declares `from` -- a directory relative to the skill -- instead of
-  `path`; `from` is not config vocabulary.)
+  directory whose root holds `SKILL.md`. (A skill.toml declares `from`
+  -- a directory relative to the skill -- instead of `path`; `from` is
+  not a config key.) Delivered to Claude.
 - `[[context]]` -- standing agent instructions: `name` + inline `text`
-  or a host `file` (`~/…` or absolute, read at bake). Injected into the
-  agent's instructions at launch, after skill context (see
-  [how instructions reach the agent](/docs/how-do-i/configure/#give-my-agent-standing-instructions-in-every-box));
-  layers replace by `name`, `!name` removes.
+  or a host `file` (`~/…` or absolute, read at image build). Given to
+  the agent at launch, after skills' instructions (see
+  [how instructions reach the agent](/docs/how-do-i/configure/#give-my-agent-standing-instructions-in-every-box)).
 
-**Host workflow**
+### Host workflow
 
 - `worktree_base` -- where `byre worktree` creates worktrees:
-  `"sibling"` or a host path; unset refuses with instructions. A live
-  cascade value like any other, but it steers a host command rather
-  than the box, so `byre config --global` owns it and the project
-  editor leaves it out.
+  `"sibling"` or a host path; unset, `byre worktree` refuses and says
+  how to set it. It steers a host command rather than the box, so it's
+  set in `byre config --global` (under WORKTREES) and the project editor
+  leaves it out.
 
-**Onboarding state** (picker-owned; never a grant)
+### Onboarding state
 
-- `[defaults]` -- state about how the NEXT onboarding runs, never
-  anything a box receives. The one section stripped whole from every
-  resolved config, so nothing under it can acquire teeth by accident.
-  - `shared_auth` -- the first-run picker's remembered favourite: a
-    preference about future *answers*. (Before 2026-07-28 this was a
-    top-level key; the old spelling is still read and is migrated here
-    on the next write.)
-  - `skip_questions` -- configure new projects from your stored answers
-    without prompting. Includes the shared-auth pick, which *grants*
-    (the companion skill goes into the new project), so this key is the
-    standing consent for that; `byre develop` says out loud when it
-    acted on it.
+Owned by the first-run picker; never a grant.
 
-  Template and agent favourites are deliberately NOT here: they are the
-  plain `template` and `agent` keys in `default.config`, kept where they
-  have always lived. They are favourites all the same -- resolution
-  strips both from every project (a project's shape comes from its own
-  `byre.config`, which the picker writes from them), so they pre-select
-  the picker and shape no box.
+- `[defaults]` -- how the NEXT first run behaves, never anything a box
+  receives. It's removed whole from every resolved config, so nothing
+  under it can take effect on a box by accident.
+  - `shared_auth` -- the picker's remembered shared-login answer: a
+    preference about future *answers*.
+  - `skip_questions` -- set up new projects from your stored answers
+    without asking. That includes the shared-login answer, which *does*
+    grant something (the shared-login skill goes into the new project),
+    so this key is your standing consent for that; `byre develop` says
+    out loud when it acted on it.
+
+  The template and agent favourites aren't here: they are the plain
+  `template` and `agent` keys in `default.config`. They are favourites
+  all the same -- byre ignores both in your defaults when resolving a
+  project (a project's template and agent come from its own
+  `byre.config`, which the picker writes), so they pre-select the
+  picker and shape no box.
 
 ## Presets: `byre.preset`
 
 A preset is a complete proposed config in `byre.config` format,
 conventionally shipped as `byre.preset` in a repo. Cloning gives you a
-file, not a prompt: nothing takes effect until you run
-`byre preset apply`, which chauffeurs any missing package installs (each
-with its own grant summary and confirm), shows the composed box's grants
-with a diff against your current config -- applying replaces the whole
-file -- and writes the project's config on your confirm.
-`byre preset inspect` is the same review without the write.
+file, not a prompt: nothing takes effect until you run `byre preset
+apply`, which first offers to install any packages it names that you
+don't have (each with its own grant summary and confirm), then shows
+the composed box's grants with a diff against your current config --
+applying replaces the whole file -- and writes the project's config on
+your confirm. `byre preset inspect` is the same review without the
+write.
 
 ## Named layers
 
@@ -275,17 +276,16 @@ config can except `template`, and it's live: edit the layer once and
 every extending project picks it up on its next develop. Layers aren't
 packages -- no versions, no installing; to share one, send the file.
 Every inherited setting is attributed to its layer in `byre config`, and
-`byre status` shows the chain. Layer files sit outside `--self-edit`'s
-writable set, so a boxed agent can never edit a file that propagates
-into other boxes. Manage with `byre layer new / list / validate`; the
-design record is
-[ADR 0035](https://github.com/pjlsergeant/byre/blob/main/docs/adr/0035-named-layers-and-extends.md).
+`byre status` shows the chain. Layer files aren't mounted by
+`--self-edit`, so a boxed agent can never edit a file that reaches
+other projects. Manage them with `byre layer new / list / validate`.
 
 ## Raw-block symmetry
 
 Build side: `base`, `apt`, `[files]`, `[env]`, then
 `dockerfile_pre`/`dockerfile_post` for the rest. Runtime side:
 `[[mounts]]`, `[[volumes]]`, `[env_from_host]`, then `run_args` for the
-rest. There is deliberately no full-Dockerfile opt-out -- if you want to
-own the whole file, `byre dockerfile` prints it and you can
-[leave](/docs/how-do-i/recovery/#stop-using-byre).
+rest. There is deliberately no way to replace the whole Dockerfile -- if
+you want to own it outright,
+[leave byre](/docs/how-do-i/recovery/#stop-using-byre) with the
+Dockerfile it generated.

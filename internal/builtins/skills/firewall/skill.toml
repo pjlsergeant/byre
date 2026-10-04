@@ -54,7 +54,7 @@
 # on template = "none", curl fails TLS verification (exit 77) against
 # ALLOWLISTED hosts — a confusing diagnostic from the skill's own diagnostic
 # tool.
-description = "Default-deny egress firewall; allowlist derived from enabled skills."
+description = "Default-deny network firewall: only the hosts your enabled skills, MCP servers and config allow are reachable."
 
 [build]
 apt = ["iptables", "netcat-openbsd", "bind9-dnsutils", "curl", "ca-certificates", "telnet"]

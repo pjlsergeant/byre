@@ -31,7 +31,7 @@
 # the next reconciliation; Byre never deletes shared auth merely because one
 # box's local link is absent, since absence alone does not prove revocation.
 
-description = "Share one Codex login across all your projects."
+description = "Shared login for Codex: one login for every project that opts in."
 
 # Offerable at onboarding: when codex is picked as the agent, the first-run
 # picker offers to opt that box into the shared credentials (ADR 0025).

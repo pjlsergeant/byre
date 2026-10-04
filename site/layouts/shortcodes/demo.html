@@ -2,8 +2,8 @@
   A publish-time demo cast (docs/PLACEMENT.md P11): the casts
   are recorded by the BYRE_DEMO_REC=1 tests into static/casts/ during the
   site build. When the cast is absent (a local build without a recording
-  pass) the slot renders its visible placeholder; HUGO_REQUIRE_CASTS=1 (set
-  in the deploy workflow) turns that absence into a build failure instead.
+  pass) the slot renders nothing visible, only an HTML comment naming it;
+  HUGO_REQUIRE_CASTS=1 turns that absence into a build failure instead.
 */ -}}
 {{- $slug := .Get "cast" -}}
 {{- $title := or (.Get "title") $slug -}}
@@ -17,7 +17,7 @@
 {{- else if getenv "HUGO_REQUIRE_CASTS" -}}
 {{- errorf "demo cast %q is missing (%s) — the BYRE_DEMO_REC=1 tests record it before the site build" $slug $cast -}}
 {{- else -}}
-{{- /* Parked (2026-07-18): a slot without its cast renders NOTHING visible —
-   the page ships clean until the demos earn their place. */ -}}
+{{- /* A slot without its cast renders nothing visible, so the page reads
+   cleanly until its demo is recorded. */ -}}
 <!-- demo slot (cast not recorded): {{ $slug }} -->
 {{- end -}}

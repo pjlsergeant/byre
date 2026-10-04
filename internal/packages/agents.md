@@ -14,12 +14,22 @@ conventions are what stands in its place.
 
 ## The map, with write rules
 
-- `default.config` -- the machine-wide baseline, bottom layer of the
-  config cascade (default -> template -> project). Yours to edit; every
-  box on this machine feels it.
-- `templates/<name>/template.config` -- named, reusable config layers
-  (`template = "go"` in a project config picks one). Shape only: a
-  template cannot enable skills or pick an agent. Yours to edit.
+The config cascade, bottom to top: `default.config`, then the project's
+template, then any named layers it `extends`, then the project's own
+`byre.config`. Later files win.
+
+- `default.config` -- the machine-wide baseline, bottom of the cascade.
+  Yours to edit; every box on this machine feels it.
+- `layers/<name>/layer.config` -- named layers: plain config files a
+  project (or another layer) pulls in with `extends = "<name>"`. They
+  carry the full config vocabulary except `template`, and are read live
+  at every develop, so an edit changes every extending project's next
+  box. Yours to edit. `byre layer new|list|validate` manage them.
+- `templates/<name>/template.config` -- local templates: reusable
+  starting points for a project's config (`template = "go"` in a
+  project config picks one). Shape only: a template cannot enable
+  skills, pick an agent, carry `[sources]`, or `extends` a layer.
+  Yours to edit.
 - `skills/` -- local packages: editable skill directories, bare
   (`skills/mything/`) or owner-nested (`skills/you/mything/`). The
   directory IS the package -- no install step, no manifest hashing.
@@ -38,10 +48,18 @@ conventions are what stands in its place.
   consent document -- see the next section), the recorded project
   `path`, the generated Dockerfile and build context, locks and
   markers. Machine state, mostly byre-written.
-- `skills.legacy/`, `templates.legacy/` -- parked leftovers an old
-  byre's archive step moved aside. Never loaded.
 
 Anything not listed is byre's plumbing; leave it alone.
+
+### Credential rows: never touch
+
+Any config file here -- `default.config`, a layer, a project's
+`byre.config` -- can hold encrypted credentials: rows in
+`[env_from_host]` whose value starts `encrypted:` or `encrypted-file:`,
+and a `[credentials]` block holding the passphrase-wrapped key that
+opens them. You cannot read or re-create them. Never edit, move, copy
+between files, or delete them; the user manages them with
+`byre credentials set|unset|rekey|list` (`--layer <name>` for a layer).
 
 ## The one rule with teeth: projects/<id>/byre.config
 
@@ -52,9 +70,9 @@ capabilities. A host-side agent quietly editing it defeats the entire
 design.
 
 So: do not add or widen grants -- mounts, ports, env passed through
-from the host, egress entries under a restrictive posture, skills, the
+from the host, egress entries while the firewall is on, skills, the
 agent (naming a skill as `agent` enables it implicitly), the template
-(it pulls in a whole config layer). The rest of the file --
+(it pulls in a whole template config). The rest of the file --
 config-literal env, volumes, raw dockerfile/run_args blocks -- is not,
 strictly, grants, but the same consent covers it. Change nothing
 unless the user asked for that exact change, and say plainly what you
@@ -68,7 +86,7 @@ file directly.
 
 The store has identity rules -- bare vs `owner/name` ids, names
 retired by old versions, digest-keyed snapshots, an install index.
-A hand-moved directory can land as a conflict or LEGACY row instead of
+A hand-moved directory can land as a conflict or INVALID row instead of
 a working package, and byre's index will not know it moved.
 
     byre skill list                       what the catalog sees, and why
@@ -84,6 +102,11 @@ a working package, and byre's index will not know it moved.
 
 `byre template` has the same verbs. When byre reports a missing package
 it prints the exact install command -- run that, don't improvise.
+
+    byre layer new|list|validate          named layers
+    byre credentials set|unset|rekey|list the user's encrypted values
+                                          (the user runs these: set and
+                                          rekey prompt for a passphrase)
 
 ## Changing a provided package: layer, don't fork-edit
 
@@ -120,28 +143,37 @@ rather than growing a monolith.
 
 ## Version control and multiple machines
 
-Do NOT `git init` this directory as a whole: the store mixes source
-you author (local skills, templates, `default.config`) with
-per-machine state (project stores, the install index, regenerated
-mirrors), and a repo spanning both syncs state that must not travel.
+Version the store as ONE git repo over all of `~/.byre`, with an
+allowlist `.gitignore` that commits only the source you author:
 
-Version the source pieces instead:
+    *
+    !.gitignore
+    !default.config
+    !layers/
+    !layers/**
+    !templates/
+    !templates/**
+    !skills/
+    !skills/**
 
-- Keep your local skills in a git repo cloned AT `skills/<owner>/`
-  (or `skills/` itself if everything in it is yours). The catalog
-  walker skips dot-directories, so the `.git/` inside is invisible to
-  byre. The same works under `templates/`. A clone living elsewhere
-  works too: `byre skill adopt <dir>` symlinks it into the store, and
-  the walker follows the link. A local package with an installed
-  copy's id shadows the snapshot (the catalog label says so).
-- `packages/` needs no versioning (it lands its own `.gitignore`):
-  snapshots are re-acquirable byte-for-byte. Reproducibility comes from
-  pinned install commands -- a `[sources]` hint (uri + digest) in the
-  config or preset that references a package makes byre print the exact
-  command wherever it turns up missing.
-- `default.config` is small and machine-specific; if you want it
-  versioned, a symlink into a dotfiles repo works -- byre reads through
-  it.
+Never commit `projects/` (per-machine state: paths, build contexts,
+locks) or `packages/` (re-acquirable byte-for-byte from pinned install
+commands -- a `[sources]` hint, uri plus digest, in the config or preset
+that references a package makes byre print the exact command wherever
+it turns up missing). The allowlist keeps both out, along with
+`bundled/` and this file.
+
+Caveat: layer files can hold encrypted credential rows
+(`byre credentials set --layer <name>`; byre never writes them to
+`default.config`). Pushing the repo publishes that ciphertext,
+protected only by the file's passphrase. Keep the remote private, or
+keep credentials in project configs, which this repo never commits.
+
+A skill you publish for others can instead live in its own repo, cloned
+anywhere and linked in with `byre skill adopt <dir>` (the store holds
+a symlink, and the catalog follows it). Clone it outside `~/.byre`, not
+under `skills/`: a repo nested inside the store's own repo confuses
+both.
 
 A project's box -- its config and state volumes -- moves to another
 machine as one file: `byre backup` on this machine, then `byre restore
@@ -152,20 +184,21 @@ after the human reviews it.
 
 ## Sharing skills with others
 
-Give the skill a qualified id (`owner/name`) and a version in its
-`[package]` block, then `byre skill pack <name> -o skill.toml` -- it
-emits a manifest with a per-file payload list and prints the package
-digest plus a ready `--digest`-pinned install command. (Use `-o`, not
-a shell redirect: `>` truncates the target before byre reads it.)
-Releasing from a fresh checkout of the published repo is
-`byre skill adopt <dir>`, then the same `pack -o` onto the manifest
-inside it. Host the files
-anywhere https serves them raw (a git tag on GitHub works); consumers
-install by manifest URL. For private code, `file:` URLs from a local
-clone are the path -- the fetcher does no auth. Put a `[sources]`
-hint in any config or preset that references the package.
+Declare a qualified id (`id = "owner/name"`), a `version`, and a
+`requires_byre` constraint in the skill's `[package]` block, then run
+`byre skill pack <name> -o skill.toml` -- it emits a manifest with a
+per-file payload list and prints the package digest plus a ready
+`--digest`-pinned install command. (Use `-o`, not a shell redirect: `>`
+truncates the target before byre reads it.) Releasing from a fresh
+checkout of the published repo is `byre skill adopt <dir>`, then the
+same `pack -o` onto the manifest inside it. Host the files anywhere
+https serves them raw (a git tag on GitHub works); consumers install
+by manifest URL. For private code, `file:` URLs from a local clone are
+the path -- the fetcher does no auth. Put a `[sources]` hint in any
+config or preset that references the package.
 
 ## Where the full story lives
 
-`byre --help` for the CLI; https://github.com/pjlsergeant/byre for
-the README, architecture notes, and design records.
+`byre --help` for the CLI; https://getbyre.com/docs/ for the user
+docs, including the config file reference; https://github.com/pjlsergeant/byre
+for the source.

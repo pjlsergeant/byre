@@ -353,7 +353,7 @@ func (m model) viewSkills() string {
 			// project or layer file this skill grants the box it is in, and
 			// suppresses no question.
 			if m.target == TargetGlobal && m.inh.Skills[e.name].SharedAuthFor != "" {
-				fmt.Fprintf(&b, "%s\n", dimStyle.Render("      → every new project gets this, and is no longer asked about shared credentials"))
+				fmt.Fprintf(&b, "%s\n", dimStyle.Render("      → every new project gets this, and is no longer asked about a shared login"))
 			}
 			if c := m.inh.Skills[e.name].Containment; c != "" {
 				fmt.Fprintf(&b, "%s\n", dimStyle.Render("      🛑 "+packages.EscapeTerminal(c)))

@@ -14,8 +14,8 @@ github = "https://github.com/pjlsergeant/byre"
 codeFences = false
 
 [markup.tableOfContents]
-# The side-nav expands the current page's MAJOR headers only (h2) --
-# h3s (e.g. every cookbook question) would drown the rail.
+# The side-nav expands the current page's h2 headers only. Cookbook
+# questions are h2s, so a cookbook page's rail lists every question on it.
 startLevel = 2
 endLevel = 2
 

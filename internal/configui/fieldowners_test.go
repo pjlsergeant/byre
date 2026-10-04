@@ -282,12 +282,12 @@ func TestProjectEditorFocusOrder(t *testing.T) {
 		// GRANTS
 		"Extra mounts", "Ports", "Egress", "Env vars",
 		// BUILD
-		"Base image", "Template", "Agent", "Engine", "Seed prefs", "Packages",
+		"Base image", "Template", "Agent", "Engine", "Copy agent settings", "Packages",
 		"Skills", "Skill files", "Package sources", "MCP servers", "Claude Skills", "Instructions",
 		// EXTENDS
 		"Extends",
 		// ADVANCED
-		"Run args", "Build files", "Dockerfile before", "Dockerfile after", "Volumes",
+		"Docker run flags", "Build files", "Dockerfile at start", "Dockerfile at end", "Volumes",
 	}
 	got := fieldIDsToStrings(m.order)
 	if !reflect.DeepEqual(got, want) {

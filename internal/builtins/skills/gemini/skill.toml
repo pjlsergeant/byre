@@ -18,7 +18,7 @@
 # The visible description must carry the DRAFT status above: the picker is the
 # point of choice, and a finished-sounding line over an unverified autonomy
 # flag and auth flow would be a legibility failure.
-description = "The Gemini CLI agent; login persists per project. EXPERIMENTAL: autonomy flag and auth flow not yet live-verified."
+description = "The Gemini CLI agent; login persists per project. EXPERIMENTAL: its autonomy flag and login flow have not been verified in a live box."
 
 [build]
 # ripgrep: gemini's native search tool; without it every session warns

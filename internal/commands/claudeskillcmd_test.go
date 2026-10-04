@@ -91,7 +91,7 @@ func TestClaudeSkillAddGlobalAndReopen(t *testing.T) {
 	if len(p.ClaudeSkills) != 1 || p.ClaudeSkills[0].Name != "review-loop" {
 		t.Fatalf("closure not superseded: %+v", p.ClaudeSkills)
 	}
-	if !strings.Contains(errw.String(), "re-opens it") {
+	if !strings.Contains(errw.String(), "turns it back on") {
 		t.Errorf("reopen not reported: %s", errw)
 	}
 }
@@ -124,7 +124,7 @@ func TestClaudeSkillRemoveClosureSmart(t *testing.T) {
 	if len(p.ClaudeSkills) != 1 || p.ClaudeSkills[0].Name != "!tdd-loop" {
 		t.Fatalf("closure not written: %+v", p.ClaudeSkills)
 	}
-	if !strings.Contains(errw.String(), "closed claude skill tdd-loop") {
+	if !strings.Contains(errw.String(), "turned off claude skill tdd-loop") {
 		t.Errorf("closure not reported: %s", errw)
 	}
 

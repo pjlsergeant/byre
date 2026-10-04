@@ -561,7 +561,7 @@ func writeCredentialRow(s Streams, t credTarget, f credFile, key string, kind cr
 // rides argv or a pipe.
 func mintCredentialIdentity(s Streams, t credTarget) ([]byte, string, error) {
 	if !s.TTY {
-		return nil, "", fmt.Errorf("%s (%s) has no [credentials] block yet, and creating one needs a terminal for the masked passphrase prompt", t.label, t.path)
+		return nil, "", fmt.Errorf("%s (%s) has no credentials passphrase yet, and choosing one needs a terminal for the masked prompt — run this first set at a terminal (later sets can be piped)", t.label, t.path)
 	}
 	// "no credentials IDENTITY", not "no credentials": a file can carry rows
 	// and no block at all (the orphan warning above), and this line printed
@@ -757,7 +757,7 @@ func CredentialsList(s Streams, projectDir string) error {
 			fmt.Fprintf(s.Out, "%s\t%s\t%s\n", d.key, d.kind, d.source)
 		}
 		if len(declared) == 0 {
-			fmt.Fprintln(s.Out, "no readable credential rows in this project's cascade.")
+			fmt.Fprintln(s.Out, "no readable credentials set for this project, in any config file.")
 		}
 		return nil
 	}
@@ -780,7 +780,7 @@ func CredentialsList(s Streams, projectDir string) error {
 		rows++
 	}
 	if rows == 0 {
-		fmt.Fprintln(s.Out, "no credentials in this project's cascade.")
+		fmt.Fprintln(s.Out, "no credentials set for this project, in any config file.")
 		fmt.Fprintln(s.Out, "start: byre credentials set STRIPE_KEY")
 	}
 	return nil
@@ -789,7 +789,7 @@ func CredentialsList(s Streams, projectDir string) error {
 // credentialListUnresolved qualifies a listing whose cascade would not
 // resolve. The rows a file declares are still true; which of them the box gets
 // is not knowable until the row named on stderr is repaired.
-const credentialListUnresolved = "a credential row in this cascade cannot be read (above), so what the cascade delivers cannot be resolved — the rows below are what the files declare, without delivery."
+const credentialListUnresolved = "a credential set for this project cannot be read (above), so which value each key delivers cannot be worked out — the rows below are what the files declare, without delivery."
 
 // disabledCredentialRow is a credential a file declares that the cascade
 // does not deliver: where its value sits, and what takes it away. reason is
@@ -876,7 +876,7 @@ func credentialNotDeliveredReason(files []config.CascadeFile, key string) string
 		// into the listing.
 		return "replaced by " + config.RenderSource(src) + " in " + credentialDisplay(files[i].Label)
 	}
-	return "the cascade does not deliver it"
+	return "this project's config does not deliver it"
 }
 
 func sortedEnvKeys(m map[string]string) []string {

@@ -485,20 +485,16 @@ func PackageFork(s Streams, kind packages.Kind, id, newID string) error {
 	}
 
 	dataf(s.Err, "byre: forked %s -> %s\n", src.ID, destDir)
-	key := "skills"
 	if kind == packages.KindTemplate {
-		key = "template"
-	}
-	if kind == packages.KindTemplate {
-		dataf(s.Err, "      To use it: set template = %q in your byre.config\n", newID)
+		dataf(s.Err, "      To use it: pick %q as the Template in `byre config`\n", newID)
 	} else {
-		dataf(s.Err, "      To use it: add %q to %s (or set agent = %q) in your byre.config\n", newID, key, newID)
+		dataf(s.Err, "      To use it: turn %q on under Skills in `byre config` (or pick it as the Agent)\n", newID)
 	}
 	// Companion note when forking an agent skill.
 	if kind == packages.KindSkill {
 		if sk, err := skills.Load(cat, src.ID); err == nil && sk.File.Agent != nil {
-			fmt.Fprintln(s.Err, "      Note: a fork of an agent does not bring its shared-auth companion.")
-			fmt.Fprintln(s.Err, "      Fork the companion too (and set shared_auth_for) if the fork needs shared credentials.")
+			fmt.Fprintln(s.Err, "      Note: a fork of an agent does not bring its shared-login skill.")
+			fmt.Fprintln(s.Err, "      Fork that skill too (and set shared_auth_for) if the fork needs a shared login.")
 		}
 		// Machine-volume warning.
 		if sk, err := skills.Load(cat, src.ID); err == nil {

@@ -35,7 +35,7 @@
 # first login writes THROUGH the intact link. Seeding it also kills the silent
 # API-key-billing footgun (the picker defaulting onto a saved key).
 
-description = "Share one Gemini login across all your projects (OAuth rotation proven safe; live two-box vouch pending, see skill.toml)."
+description = "Shared login for Gemini: one login for every project that opts in. Not yet offered at onboarding; enable it by hand."
 
 # companion_for is the pairing FACT (ADR 0034): the config UI nests this
 # skill under gemini's row so the relationship is visible where it's enabled.

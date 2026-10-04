@@ -1291,7 +1291,7 @@ func TestRekeyModalStatesWhatItChangesAndRefusesSave(t *testing.T) {
 	admin.disclosure = "writes to layer acme (/x/layer.config), used by 3 projects — this changes the value for every project extending it"
 	m := openRekey(t, credModel(t, admin, nil))
 	v := m.viewCredRekey()
-	if !strings.Contains(v, "passphrase only") || !strings.Contains(v, "byte-identical") {
+	if !strings.Contains(v, "passphrase only") || !strings.Contains(v, "not re-encrypted") {
 		t.Fatalf("the modal must say the passphrase changes and the value rows do not:\n%s", v)
 	}
 	if !strings.Contains(v, "old passphrase") {

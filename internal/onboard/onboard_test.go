@@ -398,10 +398,10 @@ func TestOfferSharedAuthInfo(t *testing.T) {
 	}
 	got := out.String()
 	for _, want := range []string{
-		"THIS project's byre.config", // y's write and scope
-		`"claude-shared-auth"`,       // the mechanism, named where detail belongs
-		"Writes nothing",             // n's write
-		"opts any box in by itself",  // save-default's prefill-only effect
+		"on for THIS project only",  // y's write and scope
+		`"claude-shared-auth"`,      // the mechanism, named where detail belongs
+		"Writes nothing",            // n's write
+		"opts any box in by itself", // save-default's prefill-only effect
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("info must state %q:\n%s", want, got)

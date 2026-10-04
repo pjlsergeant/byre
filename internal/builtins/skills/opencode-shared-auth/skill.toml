@@ -46,7 +46,7 @@
 # flock'd read-modify-write for mcp-auth.json (mcp/auth.ts) and just never
 # applied it here. Full note: docs/AGENT-CREDENTIAL-MECHANICS.md (OpenCode §2).
 
-description = "Share one OpenCode API-key login across all your projects (OAuth logins unsupported — they race across boxes; see skill.toml)."
+description = "Shared login for OpenCode: one API-key login for every project that opts in. OAuth logins are not supported (their refresh races between boxes)."
 
 # shared_auth_for is the vouch (ADR 0025: the onboarding offer) AND implies
 # the pairing fact (ADR 0034: config-UI nesting). VOUCHED 2026-07-17 — the

@@ -88,7 +88,7 @@ func TestBackupDocsGlossaryDefinesBackup(t *testing.T) {
 
 func TestBackupDocsSecurityModelCarriesTheResiduals(t *testing.T) {
 	docFragments(t, "../../site/content/docs/security-model.md",
-		"**A backup is an unencrypted file of your project's state.**",
+		"### A backup is an unencrypted file of your project's state\n",
 	)
 }
 
@@ -104,7 +104,7 @@ func TestBackupDocsDoctrineIndexHasALineFor0059(t *testing.T) {
 // commandsPageAreas cannot be regenerated away quietly.
 func TestBackupDocsCommandsPageCarriesBothVerbs(t *testing.T) {
 	docFragments(t, "../../site/content/docs/commands.md",
-		"| `byre backup [DIR]` |",
-		"| `byre restore FILE [DIR]` |",
+		"| `byre backup [<dir>]` |",
+		"| `byre restore <file> [<dir>]` |",
 	)
 }

@@ -84,7 +84,7 @@ func TestSharedAuthRowFlagsAStalePick(t *testing.T) {
 func TestSharedAuthRowDistinguishesALegacyYes(t *testing.T) {
 	m := sharedAuthModel(t, config.SharedAuthPref{Yes: []string{"claude"}})
 	got := m.renderValue(fSharedAuth, false)
-	if !strings.Contains(got, "no companion recorded") {
+	if !strings.Contains(got, "no shared-login skill recorded") {
 		t.Errorf("a yes with no pick must say so: %q", got)
 	}
 	for _, frag := range []string{"the next save drops it", config.SharedAuthReRecordRemedy} {

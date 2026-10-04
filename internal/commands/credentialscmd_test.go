@@ -472,7 +472,7 @@ func TestCredentialsList(t *testing.T) {
 	if err := CredentialsList(s, proj); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "no credentials in this project's cascade") {
+	if !strings.Contains(out.String(), "no credentials set for this project") {
 		t.Fatalf("empty list: %s", out.String())
 	}
 
@@ -1218,5 +1218,78 @@ func TestCredentialsSetWarnsAboutRowsWhoseIdentityIsMissing(t *testing.T) {
 	}
 	if strings.Contains(errBuf.String(), "whose identity is missing") {
 		t.Fatalf("a file WITH an identity got the orphan warning:\n%s", errBuf.String())
+	}
+}
+
+// The documented recovery for a forgotten passphrase: unset every row, delete
+// the [credentials] block from the file by hand, then set again. The next set
+// finds no block, so it mints a FRESH identity under a new passphrase -- the
+// forgotten one is never asked for, and it opens nothing afterwards.
+func TestForgottenPassphraseRecoveryMintsAFreshIdentity(t *testing.T) {
+	credentials.SetWorkFactorForTesting(10)
+	_, proj := testPaths(t)
+	var errBuf bytes.Buffer
+	s := ttyStreams(&errBuf)
+	passphraseSeam(t, "forgotten", "forgotten", "v1")
+	if err := CredentialsSet(s, proj, "A", false, ""); err != nil {
+		t.Fatal(err)
+	}
+	passphraseSeam(t, "v2")
+	if err := CredentialsSet(s, proj, "B", false, ""); err != nil {
+		t.Fatal(err)
+	}
+	path := projectConfigPath(t, proj)
+	raw, _ := os.ReadFile(path)
+	oldBlock, _, _ := config.ParseCredentialsBlock(raw)
+
+	// Step 1: unset each row. The identity stays behind.
+	for _, k := range []string{"A", "B"} {
+		if err := CredentialsUnset(s, proj, k, ""); err != nil {
+			t.Fatalf("unset %s: %v", k, err)
+		}
+	}
+	// Step 2: delete the [credentials] section by hand.
+	raw, _ = os.ReadFile(path)
+	var kept []string
+	inBlock := false
+	for _, line := range strings.Split(string(raw), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "[") {
+			inBlock = trimmed == "[credentials]"
+		}
+		if !inBlock {
+			kept = append(kept, line)
+		}
+	}
+	if err := config.AtomicWrite(path, strings.Join(kept, "\n")); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(path); strings.Contains(string(after), "[credentials]") {
+		t.Fatalf("hand edit left the block behind:\n%s", after)
+	}
+
+	// Step 3: set again. Only the new passphrase (twice) and the value are
+	// asked for -- never the forgotten one.
+	calls, _ := passphraseSeam(t, "fresh", "fresh", "v3")
+	errBuf.Reset()
+	if err := CredentialsSet(s, proj, "A", false, ""); err != nil {
+		t.Fatalf("set after recovery: %v", err)
+	}
+	if *calls != 3 {
+		t.Fatalf("recovery set asked %d prompts, want 3 (new, confirm, value)", *calls)
+	}
+	if !strings.Contains(errBuf.String(), "minted this file's credentials identity") {
+		t.Fatalf("recovery set did not mint a fresh identity:\n%s", errBuf.String())
+	}
+	if v, _ := openCredRow(t, path, "fresh", "A"); string(v) != "v3" {
+		t.Fatalf("new passphrase must open the new row: %q", v)
+	}
+	raw, _ = os.ReadFile(path)
+	newBlock, _, _ := config.ParseCredentialsBlock(raw)
+	if newBlock.Recipient == oldBlock.Recipient {
+		t.Fatal("recovery reused the old identity; it must mint a new one")
+	}
+	if _, err := credentials.UnwrapIdentity(newBlock.Identity, "forgotten"); !errors.Is(err, credentials.ErrBadPassphrase) {
+		t.Fatalf("the forgotten passphrase must open nothing after recovery: %v", err)
 	}
 }

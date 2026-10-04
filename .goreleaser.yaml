@@ -57,7 +57,7 @@ homebrew_casks:
       # tokens with ApplySingleEnvOnly, which rejects anything else
       # (envOrDefault included) at publish time.
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
-    homepage: https://pjlsergeant.github.io/byre/
+    homepage: https://getbyre.com/
     description: Run an AI coding agent in a throwaway, project-scoped container
     # Until the tap repo + token exist the cask is only generated into
     # dist/, never pushed — a release must not block on brew. The skip is

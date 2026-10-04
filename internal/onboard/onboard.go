@@ -162,8 +162,24 @@ func StalePickNotice(pick string) string {
 // the wording can change in one place. The prose is not a contract; its
 // presence at the right moment is.
 func SharedAuthPrompt(agent string) string {
-	return fmt.Sprintf("Use machine-wide credentials to log in to %s?", agent)
+	return fmt.Sprintf("Use your shared login for %s? (one login for every project that opts in)", agent)
 }
+
+// PickIntro opens the first-run picker. byre keeps a project's config under
+// ~/.byre, never in the project tree, so the line says "no byre setup", not
+// "no file here".
+const PickIntro = "This project has no byre setup yet (byre keeps it under ~/.byre, not in the project) — let's make one. Press Enter to accept the [default]."
+
+// TemplateExplain and AgentExplain say what each picker question controls
+// and what answering none means, on the line above the question.
+const (
+	TemplateExplain = "Template: the starting point for the box — its base image and language tooling. none = your default base image (plain Debian unless you set one)."
+	AgentExplain    = "Agent: the coding agent the box launches. none = a plain shell, no agent."
+)
+
+// SaveDefaultPrompt is the picker's last question: whether these answers
+// become the pre-selected ones for the next new project.
+const SaveDefaultPrompt = "Save these as your default for new projects?"
 
 // Pick runs the interactive picker. templates and agents are the available
 // options (a "none" choice is always offered); tmplFav/agentFav are the user's
@@ -176,12 +192,14 @@ func SharedAuthPrompt(agent string) string {
 // reader through them, or the first question's buffering eats the later
 // answers — the signature makes that invariant compile-enforced.
 func Pick(out io.Writer, r *bufio.Reader, templates, agents []Option, tmplFav, agentFav Favourite, sharedAuthFor func(agent string) SharedAuthOffer) (Choice, error) {
-	fmt.Fprintln(out, "No byre.config here — let's set one up (press Enter to accept [default]).")
+	fmt.Fprintln(out, PickIntro)
 
+	fmt.Fprintln(out, TemplateExplain)
 	tmpl, err := ask(out, r, "Template", withNone(templates), config.OrNone(tmplFav.Effective))
 	if err != nil {
 		return Choice{}, err
 	}
+	fmt.Fprintln(out, AgentExplain)
 	agent, err := ask(out, r, "Agent", withNone(agents), config.OrNone(agentFav.Effective))
 	if err != nil {
 		return Choice{}, err
@@ -218,7 +236,7 @@ func Pick(out io.Writer, r *bufio.Reader, templates, agents []Option, tmplFav, a
 		}
 	}
 	if wantSaveNews {
-		save, err = askYesNoDefault(out, r, "Save these as your default for new projects?", false)
+		save, err = askYesNoDefault(out, r, SaveDefaultPrompt, false)
 		if err != nil {
 			return Choice{}, err
 		}
@@ -278,7 +296,7 @@ func OfferSharedAuthChoice(out io.Writer, r *bufio.Reader, agent string, offer S
 		if prefYes {
 			marker = "Y/n, i for info"
 		}
-		// The question is self-disclosing ("machine-wide" IS the scope) and
+		// The question is self-disclosing (it states the scope) and
 		// bare when the claimant is byre's own; a foreign claimant's
 		// provenance rides the question line, deliberately loud.
 		q := SharedAuthPrompt(agent)
@@ -309,16 +327,16 @@ func OfferSharedAuthChoice(out io.Writer, r *bufio.Reader, agent string, offer S
 				fmt.Fprintf(out, `
   This uses the skill %q%s to store one %s login
   in %s that every opted-in project's box mounts.
-  y — this box uses the machine-wide shared %s login.
-      Writes one line — skills = [%q] — into THIS project's byre.config
-      (delete it there to undo). No other project changes.
+  y — this box uses the shared %s login.
+      Turns the skill %q on for THIS project only (to undo,
+      turn it off in byre config, under Skills). No other project changes.
   n — this box keeps its own separate %s login (log in inside the box).
       Writes nothing, anywhere.
-  Afterwards, "Save these as your default for new projects?" only changes which answer is
+  Afterwards, %q only changes which answer is
   pre-selected at the NEXT project's question — saving never
   opts any box in by itself.
 
-`, c, prov, agent, vol, agent, c, agent)
+`, c, prov, agent, vol, agent, c, agent, SaveDefaultPrompt)
 				continue
 			}
 			switch ClassifyAnswer(line) {
@@ -341,7 +359,7 @@ func OfferSharedAuthChoice(out io.Writer, r *bufio.Reader, agent string, offer S
 	}
 
 	// Multi-claim picker: per-claimant volume notes under each row.
-	fmt.Fprintf(out, "Several shared-auth companions claim %s:\n", agent)
+	fmt.Fprintf(out, "More than one installed skill offers a shared login for %s:\n", agent)
 	pre := 0 // 1-based prefill index; 0 = none
 	for i, c := range offer.Claimants {
 		label := ""
@@ -350,7 +368,7 @@ func OfferSharedAuthChoice(out io.Writer, r *bufio.Reader, agent string, offer S
 		}
 		fmt.Fprintf(out, "  %d) %s%s\n", i+1, c, label)
 		if vn := volName(i); vn != "" {
-			fmt.Fprintf(out, "      machine-wide volume %q (shared credentials)\n", vn)
+			fmt.Fprintf(out, "      keeps the login in the machine-wide volume %q\n", vn)
 		}
 		if offer.PrefPick != "" && c == offer.PrefPick {
 			pre = i + 1
@@ -362,7 +380,7 @@ func OfferSharedAuthChoice(out io.Writer, r *bufio.Reader, agent string, offer S
 		def = fmt.Sprintf("%d", pre)
 	}
 	for {
-		fmt.Fprintf(out, "Pick a companion for this box [%s]: ", def)
+		fmt.Fprintf(out, "Pick a shared login for this box [%s]: ", def)
 		line, rerr := r.ReadString('\n')
 		if rerr != nil && line == "" {
 			return "", false, rerr

@@ -4,19 +4,20 @@ weight: 94
 description: reset vs forget vs rebuild, moving projects, leaving, reporting bugs
 ---
 
-## Start over -- and which hammer do I reach for?
+## Start over -- and which command do I use?
 
 tldr: `byre reset` wipes this project's volumes, `byre forget` removes
 everything byre holds for the directory, `byre rebuild` just refreshes
 the image.
 
-`reset` is for wedged box state: project volumes die (agent login and
-history included -- it names them first and asks), image and config
-stay. `forget` is the full walk-away: volumes, image, and byre's
-host-side config for the directory -- your project tree is never
-touched. `rebuild` rebuilds the image with the cache off and touches no
-volumes. Machine-wide volumes (shared agent logins) survive all three
-deliberately. The [comparison table](/docs/volumes-and-state/#which-hammer)
+`reset` is for a box whose contents have gone wrong: the project's
+volumes are deleted -- the agent's login, history and memory included,
+plus caches -- and byre names each one first and asks. The image and
+config stay. `forget` is the full walk-away: volumes, image, and byre's
+config for the directory -- your project files are never touched.
+`rebuild` rebuilds the image with the cache off and touches no
+volumes. Machine-wide volumes (shared logins) survive all three on
+purpose. The [comparison table](/docs/volumes-and-state/#which-command-resets-what)
 has the details.
 
 **"podman isn't reachable"?** `reset`, `forget`, `rehome` and `backup` check
@@ -43,34 +44,41 @@ tldr: `byre backup`, send the file, `byre restore <file>` in a fresh
 checkout.
 
 `byre backup` writes one file holding this project's config and its state
-volumes -- the agent's login, memory and history, your encrypted credential
-rows, everything byre keeps for the directory. It shows you what it will
-carry and what it leaves behind first, and it needs the project completely
-still: stop any running box before you run it. The workspace is not in there,
-because git carries that.
+volumes -- the agent's login, memory and history, your encrypted credentials,
+everything byre keeps for the directory. Your project files are not in it,
+because git carries those.
 
-Send the file to the other machine, along with anything the backup NAMES but
-does not carry: a shared layer (`extends`) is a plain file you copy across
-yourself. Then clone or copy the repo there, and **run `byre restore <file>`
-in that fresh checkout** -- restore takes the current directory when you give
-it no DIR, so it expects an empty directory or the clean root of a git
-checkout and refuses anything else, rather than turning a directory you
-happened to be in into the project. Name the directory
-(`byre restore <file> ~/src/thing`) or pass `--allow-nonempty` if you mean it
-anyway. It reviews what it is about to do -- the engine, the volumes it will
-create, the volumes already there it will leave alone, the credential state,
-and every host path this machine will have to satisfy, with the ones that are
-not here yet marked -- offers to install any skill or template the config
-names and the file has an install hint for, and on your y/n writes the config
-and pours the volumes.
+**On the old machine:**
 
-Restore does not build anything. If a package it names is still missing it
-stops and prints the install command; install it and run `byre restore`
-again. Once it is through, `byre develop` builds the image and starts the box.
-Credentials travel encrypted and still need the source config's passphrase at
-the first launch -- rotate it afterwards with `byre credentials rekey` if you
-want the new machine on its own. Machine-wide volumes (shared agent logins)
-never travel: log in once on the new machine, as any box does.
+1. Stop any running box of the project -- backup needs it completely still.
+2. Run `byre backup` in the project. It shows what it will carry and what it
+   leaves behind before writing anything.
+3. Send the file across, along with anything the backup names but doesn't
+   carry: a shared layer the project extends is a plain file under
+   `~/.byre/layers/` that you copy yourself.
+
+**On the new machine:**
+
+1. Clone or copy the repo, and **run `byre restore <file>` in that fresh
+   checkout**. With no directory named, restore uses the current one, so it
+   expects an empty directory or the clean top of a git checkout and refuses
+   anything else -- that stops it turning whatever directory you happened to
+   be in into the project. Name the directory (`byre restore <file>
+   ~/src/thing`) or pass `--allow-nonempty` if you mean it anyway.
+2. Read the review: the engine, the volumes it will create, the ones already
+   there it will leave alone, the credentials, and every host path this
+   machine will need (the ones that don't exist here yet are marked). It
+   offers to install any skill or template the config names and the file
+   knows where to get, then on your y/n writes the config and unpacks the
+   volumes.
+3. Run `byre develop`. Restore doesn't build anything; develop builds the
+   image and starts the box. If a package is still missing, restore stops and
+   prints the install command -- install it and run `byre restore` again.
+
+Credentials travel encrypted and still need the old machine's passphrase at
+the first launch -- change it afterwards with `byre credentials rekey` if you
+want the new machine on its own. Machine-wide volumes (shared logins) never
+travel: log in once on the new machine, as any box does.
 
 Two things to know before you send the file. It is an ordinary file at mode
 0600 with no encryption of its own, and whatever is plaintext inside a volume
@@ -89,15 +97,75 @@ Volumes are untouched; your agent stays logged in.
 
 ## Stop using byre?
 
-tldr: `byre dockerfile` and `byre dockerrun` print the whole exit;
+tldr: after a `byre develop`, build `~/.byre/projects/<id>/context/`
+with plain `docker build`, then run the command `byre dockerrun` prints;
 `byre ejectfirewall` prints the firewall's step.
 
-`byre dockerfile` prints the image, `byre dockerrun` prints the exact run
-command -- that's the whole exit. The firewall is the one thing that
-doesn't travel automatically (its rules are applied from outside the box,
-by byre); `byre ejectfirewall` prints that step as a standalone script.
-See
+Every `byre develop` leaves the box's build context in
+`~/.byre/projects/<id>/context/` (`byre status` shows the id): the
+generated Dockerfile, `Dockerfile.generated`, plus the files it copies
+in -- byre's launcher, your skills' files, the agent's settings. Copy it
+somewhere of your own (`byre forget` deletes it), and save the run
+command while byre is still installed:
+
+```sh
+cp -R ~/.byre/projects/<id>/context ~/my-box
+byre dockerrun > ~/my-box/run.sh
+```
+
+Build the image under the name that command uses -- its last argument,
+`byre-<id>-u<uid>-g<gid>` -- passing the same user and
+group ids as build arguments, so files the agent writes land owned by
+you:
+
+```sh
+cd ~/my-box
+docker build -f Dockerfile.generated \
+  --build-arg BYRE_UID=<uid> --build-arg BYRE_GID=<gid> \
+  -t byre-<id>-u<uid>-g<gid> .
+sh run.sh
+```
+
+Two things byre does from outside the box don't come with it, and the
+box stops at launch without them rather than running half-set-up:
+
+- **The firewall.** In the project directory, before you leave,
+  `byre ejectfirewall > ~/my-box/firewall.sh` saves the step that
+  applies its rules. `sh run.sh` keeps the terminal, so from a second
+  one, within about 30 seconds of starting the box, run
+  `sh ~/my-box/firewall.sh <container>` -- `<container>` is the
+  `--name` in `run.sh`. Or turn the firewall skill off before you
+  leave and bring your own.
+- **Project credentials.** byre unlocks them with your passphrase and
+  hands them to the running box, which nothing else can do. Delete
+  `-e BYRE_CRED_EXPECT=...` and the `/run/byre` tmpfs from `run.sh`,
+  and pass the values some other way (`-e KEY=...`, say).
+
+The details:
 [docs/EJECTING.md](https://github.com/pjlsergeant/byre/blob/main/docs/EJECTING.md).
+
+## Recover from a forgotten credentials passphrase?
+
+tldr: the values can't be recovered -- `byre credentials unset` each
+one, delete the `[credentials]` section from that config file, then
+`byre credentials set` them again under a new passphrase.
+
+A credential is encrypted to a key that only your passphrase unlocks,
+so without it the stored values are gone; you need the originals. Each
+config file that holds credentials has its own key, kept in that file's
+`[credentials]` section, so this only affects the file whose passphrase
+you forgot:
+
+1. `byre credentials unset KEY` for each credential in it (add
+   `--layer NAME` for a shared layer).
+2. Open the file in your editor -- the project's is
+   `~/.byre/projects/<id>/byre.config` -- and delete the whole
+   `[credentials]` section.
+3. `byre credentials set KEY` for each value again. The first one asks
+   you to choose a new passphrase and creates a new key.
+
+To launch in the meantime without the credentials,
+`byre develop --credentials=skip`.
 
 ## Uninstall byre completely?
 
@@ -123,21 +191,21 @@ artifact set per target, and each install prints its own paths.
 tldr: a GitHub issue with `byre version`, `byre status`, and the
 generated Dockerfile (`byre dockerfile`).
 
-Those three artifacts exist for this moment -- they say exactly which
-byre, what the box could touch, and what was built. Skim them before
-you paste, because they report your config faithfully: `[env]` values
-are baked into the generated Dockerfile as literals (`byre status`
-lists only the keys), and whatever you put in `run_args`,
-`dockerfile_pre` or `dockerfile_post` is echoed back word for word in
-both. byre never puts a credential in a box itself -- logins arrive
-through mounts and volumes, which show up as paths -- so usually there
-is nothing to redact; the two places to look are the ones you wrote.
-Better still, ask an agent or two to confirm the bug
-against the source first -- the repo is built to be read, and an
-agent-verified report usually gets fixed fast
+Open an issue at
+[github.com/pjlsergeant/byre/issues](https://github.com/pjlsergeant/byre/issues)
+saying what you did, what you expected and what happened, with those
+three outputs -- they say exactly which byre, what the box could touch,
+and what was built. Skim them before you paste, because they report your
+config faithfully: plain env values (source `value`) appear in the
+generated Dockerfile as written (`byre status` lists only the names),
+and whatever you put in **Docker run flags** or the Dockerfile rows is
+echoed back word for word in both. Project credentials never appear in
+either -- only their names do -- and agent logins live in volumes, which
+show up only as names and paths. Pointing an agent at the byre repo to
+check the bug against the source first often turns up the cause
 ([CONTRIBUTING.md](https://github.com/pjlsergeant/byre/blob/main/CONTRIBUTING.md)
-has the shape). Security-sensitive reports go via GitHub security
-advisories instead
+has more). Security-sensitive reports go via GitHub security advisories
+instead
 ([docs/SECURITY.md](https://github.com/pjlsergeant/byre/blob/main/docs/SECURITY.md)).
 
 ## …do something not listed here?
@@ -146,8 +214,8 @@ tldr: point your agent at
 [github.com/pjlsergeant/byre](https://github.com/pjlsergeant/byre) and
 ask.
 
-byre's repo carries documentation of intentions, design constraints,
-and decisions -- the architecture, the ADRs, the
-glossary, the principles. Your agent can read all of it, which makes it
-the long tail of this cookbook: if byre can do the thing, your agent
-will find the shipped mechanism; if it can't, you'll hear why.
+byre's repo documents not just what byre does but why: the
+architecture, the design decisions behind each feature, the glossary,
+the principles. Your agent can read all of it, which makes it the long
+tail of this cookbook: if byre can do the thing, your agent will find
+how; if it can't, you'll hear why.

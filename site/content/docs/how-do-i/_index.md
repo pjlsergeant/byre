@@ -4,9 +4,12 @@ weight: 90
 description: the cookbook -- every recipe is a question, a tldr, and a shipped feature
 ---
 
-Every recipe is a question a real user has, a tldr, and a shipped
-feature behind it, grouped by where you are: setting up the box, using
-it daily, building your toolkit, or getting out of trouble.
+Find your question below. Each answer starts with a one-line tldr,
+then the detail. Setting up or changing the box is under **Configuring
+the box**; day-to-day use (parallel agents, files in and out, SSH) under
+**Daily workflow**; your own skills, templates and shared settings under
+**Skills & templates**; and resetting, moving, leaving or reporting a
+bug under **Lifecycle & recovery**.
 
 ### [Configuring the box](/docs/how-do-i/configure/)
 
@@ -14,8 +17,10 @@ it daily, building your toolkit, or getting out of trouble.
 - [Enable a skill in this box?](/docs/how-do-i/configure/#enable-a-skill-in-this-box)
 - [Add an MCP server to my agent's session?](/docs/how-do-i/configure/#add-an-mcp-server-to-my-agents-session)
 - [Add a package to this box -- and promote it to my template?](/docs/how-do-i/configure/#add-a-package-to-this-box--and-promote-it-to-my-template)
+- [Install a tool that isn't a Debian package?](/docs/how-do-i/configure/#install-a-tool-that-isnt-a-debian-package)
 - [Set my defaults so every new box starts right?](/docs/how-do-i/configure/#set-my-defaults-so-every-new-box-starts-right)
 - [Switch agents for one project?](/docs/how-do-i/configure/#switch-agents-for-one-project)
+- [Run a different agent just this once?](/docs/how-do-i/configure/#run-a-different-agent-just-this-once)
 - [Expose a port to see the box's dev server?](/docs/how-do-i/configure/#expose-a-port-to-see-the-boxs-dev-server)
 - [Pass env vars into the box?](/docs/how-do-i/configure/#pass-env-vars-into-the-box)
 - [Use my API key instead of an agent login?](/docs/how-do-i/configure/#use-my-api-key-instead-of-an-agent-login)
@@ -37,6 +42,7 @@ it daily, building your toolkit, or getting out of trouble.
 - [Get a second shell in the box?](/docs/how-do-i/workflow/#get-a-second-shell-in-the-box)
 - [Resume my session after a config change?](/docs/how-do-i/workflow/#resume-my-session-after-a-config-change)
 - [Paste or drag-and-drop images and files into my agent?](/docs/how-do-i/workflow/#paste-or-drag-and-drop-images-and-files-into-my-agent)
+- [Get files back out of the box?](/docs/how-do-i/workflow/#get-files-back-out-of-the-box)
 - [Use byre on a remote machine over SSH?](/docs/how-do-i/workflow/#use-byre-on-a-remote-machine-over-ssh)
 - [Get tab completion for byre commands?](/docs/how-do-i/workflow/#get-tab-completion-for-byre-commands)
 
@@ -51,10 +57,12 @@ it daily, building your toolkit, or getting out of trouble.
 
 ### [Lifecycle & recovery](/docs/how-do-i/recovery/)
 
-- [Start over -- and which hammer do I reach for?](/docs/how-do-i/recovery/#start-over--and-which-hammer-do-i-reach-for)
+- [Start over -- and which command do I use?](/docs/how-do-i/recovery/#start-over--and-which-command-do-i-use)
 - [Move or rename a project directory?](/docs/how-do-i/recovery/#move-or-rename-a-project-directory)
+- [Move my box to another machine?](/docs/how-do-i/recovery/#move-my-box-to-another-machine)
 - [Pull fresh tool versions?](/docs/how-do-i/recovery/#pull-fresh-tool-versions)
 - [Stop using byre?](/docs/how-do-i/recovery/#stop-using-byre)
+- [Recover from a forgotten credentials passphrase?](/docs/how-do-i/recovery/#recover-from-a-forgotten-credentials-passphrase)
 - [Uninstall byre completely?](/docs/how-do-i/recovery/#uninstall-byre-completely)
 - [Report a bug?](/docs/how-do-i/recovery/#report-a-bug)
 - […do something not listed here?](/docs/how-do-i/recovery/#do-something-not-listed-here)

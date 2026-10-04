@@ -93,6 +93,9 @@ Machine-scoped -- picks a box by discovery, not cwd (as does its mirror,
 grab). An `ssh://` target makes it a **remote delivery**: the same verb
 routed through another machine's byre, same inbox, same path back.
 (ADR 0021; remote: ADR 0037)
+The **paste beat** is deliver's no-argument prompt in a terminal: it
+names the clipboard's current content type (never the content), updates
+as the clipboard changes, and delivers on Ctrl-V.
 _Avoid_: drop, ingest, airlock (all lost the naming)
 
 **Grab**:
@@ -114,7 +117,7 @@ human-initiated)
 **Deliver app**:
 The generated host-side drag target `byre deliver --install-app` writes:
 a readable macOS `.app` (display name "Byre Deliver", or a per-target
-named "Byre Deliver (<label>)" since 2026-08) or Linux `.desktop` entry
+named "Byre Deliver (<label>)") or Linux `.desktop` entry
 whose only job is invoking `byre deliver` on what you drop. The Finder
 Quick Action is "Deliver to Byre" ("Deliver to Byre (<label>)" for a
 named install). (ADR 0021)
@@ -132,8 +135,10 @@ a plain tar per volume inside it -- nothing byre can rebuild (the image) or
 re-reference (layers, templates, skills, the agent) and nothing git already
 carries (the workspace). The VERBS are `byre backup`, which writes it with
 the project completely still, and `byre restore`, which makes a fresh project
-from it on this machine or another: config written, volumes poured, ready for
-`byre develop` once every package the config names is installed. A backup is
+from it on this machine or another: config written, volumes unpacked, ready
+for `byre develop` once every package the config names is installed.
+("Pour" is the code's and the ADR's word for unpacking a volume; users see
+"unpack".) A backup is
 your own box coming back to you -- not an export format and not a
 distribution channel. (ADR 0059)
 _Avoid_: "manifest" (taken: a package's `[package]` table), "export" /
@@ -175,8 +180,16 @@ _Avoid_: preset (apply-time snapshot with a consent ceremony; a layer
 is live), template (shape-only package; a layer is local composition)
 
 **Template**:
-A named, reusable config layer under `~/.byre/templates/<name>` (e.g. go,
-node). A config-cascade concept, not a Dockerfile template.
+A package of kind template: the SHAPE of a box -- base image, packages,
+offered egress, optional files -- that a project selects with its
+`template` key (`"go"` = the bundled `byre/go`; also node, python; local
+ones under `~/.byre/templates/<name>`, installed ones by `owner/name`).
+It slots into the cascade between the default config and the extends
+chain. Shape only: `skills`, `agent`, `[sources]` and `extends` are
+banned in `template.config`. A config-cascade concept, not a Dockerfile
+template.
+_Avoid_: "layer" for a template (a named layer is the user-local,
+compose-anything sibling)
 
 **Base**:
 The `FROM` image the generated Dockerfile builds on. Debian-derived.
@@ -192,9 +205,16 @@ _Avoid_: renderer (it edits in place; whole-file rendering is only the
 fresh-file case), serializer
 
 **Host-side store**:
-`~/.byre/projects/<id>/` -- where a project's live config actually lives,
-deliberately outside the rw-mounted project tree so the boxed agent can't
-rewrite its own sandbox.
+All of `~/.byre`: the default config, templates, named layers, local
+skills, installed packages, and every project store -- deliberately
+outside the rw-mounted project tree so the boxed agent can't rewrite its
+own sandbox.
+
+**Project store**:
+`~/.byre/projects/<id>/` -- one project's slice of the host-side store:
+its live `byre.config`, the build context, launch records, and other
+per-project state. What `--self-edit` mounts, and what `byre forget`
+removes.
 
 **Project credentials**:
 Values a project stores age-encrypted INLINE in its config files (ADR
@@ -297,7 +317,7 @@ integrity model: ADR 0029.
 
 **Catalog**:
 The per-store index of every package byre can see -- bundled, installed,
-local -- plus per-identity problem rows (INVALID / conflict / LEGACY)
+local -- plus per-identity problem rows (INVALID / conflict)
 shown disabled-with-reason. One resolution function serves every name
 surface. Resolution mechanics: ADR 0029.
 
@@ -345,6 +365,17 @@ A skill with an `[agent]` table: contributes the agent's CLI, its launch
 command, and its state volume. The `agent` config scalar selects which one
 the launcher execs, and implicitly enables it.
 
+**Shared login**:
+The user-facing name for one agent login kept in a machine-wide volume
+and used by every project that opts in -- provided by the
+`*-shared-auth` companion skills (`claude-shared-auth` etc.), offered
+at first run for agents whose skill vouches `shared_auth_for`, and
+labelled "Shared login" in the config editor. The skill ids keep
+"shared-auth"; prose, prompts and labels say "shared login".
+_Avoid_: shared auth, shared credentials, machine-wide credentials,
+"Shared creds" (and never "credentials" alone: that word is reserved
+for project credentials)
+
 **Companion skill**:
 A skill that augments the selected agent skill rather than being one --
 enabled alongside it, carrying only the delta (a volume, a hook, some
@@ -364,8 +395,8 @@ daemon); not a Podman host skill. Mechanics: ADR 0027; user-facing
 discussion: `docs/DOCKER-HOST.md`.
 
 **Shared-auth offer**:
-The first-run picker's per-box question -- "Use machine-wide credentials
-to log in to <agent>?" -- asked at every onboarding whose chosen agent
+The first-run picker's per-box question -- "Use your shared login for
+<agent>? (one login for every project that opts in)" -- asked at every onboarding whose chosen agent
 has a companion skill declaring `shared_auth_for`. Yes puts the companion
 in the project's `byre.config` `skills` -- the only grant the answer ever
 makes; the saved favourite (`shared_auth`) only prefills the next box's
@@ -405,7 +436,7 @@ layers), users block; "plumbing" stays informal prose for core's job
 Pre-package-model (ADR 0029) vocabulary: writing a built-in skill's files
 into `~/.byre/skills/<name>/` as editable copies. The mechanism is
 deleted; use the word only to describe what was removed. Leftovers are
-LEGACY rows.
+INVALID rows.
 
 **Devlog dir**:
 `.byre-devlog/` at the working-tree root -- the self-ignoring dir (its own
@@ -431,6 +462,15 @@ restrictive posture (an
 open network is the default world, not a grant). byre makes grants
 legible; it never gates them.
 _Avoid_: permission (implies a policy engine deciding; byre only reports)
+
+**Containment**:
+The `byre status` row (and its twins at launch, in preset apply's grant
+review, and in the config editor) that DISCLAIMS byre's warranty for a
+hole it cannot contain: a skill's declared `containment` hole (e.g.
+docker-host's daemon access, ADR 0027) or a mount/volume over byre's
+own managed paths (ADR 0052). Rendered `🛑 HOLE -- ...`, attributed,
+once per hole; the other rows keep describing what byre built.
+_Avoid_: "sandbox escape" (it is a grant the user made, disclosed)
 
 **Host env passthrough (`env_from_host`)**:
 The one deliberate host→box data channel: a config map `KEY = "source"`.
@@ -559,8 +599,8 @@ shrug.
 
 **Seed**:
 A one-time copy into a *fresh* state volume from a declared source. Not
-credentials (today) -- agent logins are rotating tokens, so they are
-performed in the box instead; see ADR 0007.
+credentials -- agent logins are rotating tokens, so they are performed
+in the box instead; see ADR 0007.
 
 ### Network
 
@@ -583,7 +623,17 @@ egress entry under a restrictive posture is a grant; without one it is
 declared and inert.
 
 **Closure**:
-A `!host[:port]` entry in the `egress` config key (ADR 0030). Unlike
+A `!name` entry that survives the merge to subtract from an EFFECTIVE
+set, skill contributions included -- unlike the plain-list `!name`
+removal marker, which only removes an inherited config entry. Two
+families: egress closures, and `!name` entries in `[[mcp]]`,
+`[[claude_skills]]` and `[[context]]` that switch off a declaration a
+skill or lower layer made (what `byre mcp remove` / `claude-skill
+remove` / `context remove` write when the entry is still effective from
+below). Contributor term: user-facing text says "turn off" or "remove".
+
+An egress closure is a `!host[:port]` entry in the `egress` config key
+(ADR 0030). Unlike
 the plain-list `!name` idiom it is not consumed by the merge: it
 survives the cascade and subtracts its endpoint from the DERIVED
 allowlist, skill-declared entries included ("claude minus statsig").
@@ -646,7 +696,10 @@ names byre's path on it)
 **Footgun doctrine**:
 The named principle that byre's threat model is the *agent*, never the
 user. Protections are tamper-proof against the box and one config edit
-away from off for the user; byre never refuses a deliberate user choice.
+away from off for the user. byre refuses a deliberate user choice only
+where obeying would make one of its own claims false, and then the
+refusal names the switch that takes the risk on (`--ignore-podman`,
+`--allow-nonempty`) -- it may decline to claim, never to obey.
 We don't give you a gun that will shoot you in the foot if you were aiming
 somewhere else, but we do give you a gun that lets you accurately target
 your foot should you wish to.

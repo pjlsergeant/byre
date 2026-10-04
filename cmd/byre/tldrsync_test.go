@@ -108,3 +108,46 @@ func cookbookPairs(cookbook string) [][2]string {
 	}
 	return pairs
 }
+
+// TestHowDoIIndexListsEveryRecipe keeps the cookbook's index page in step
+// with its recipe pages: every recipe question appears in the index,
+// linked to its own page, and the index lists nothing that has no recipe.
+// The index is hand-written, and a recipe added without its index line is
+// a recipe readers browsing the cookbook never find.
+func TestHowDoIIndexListsEveryRecipe(t *testing.T) {
+	index := readFileT(t, "../../site/content/docs/how-do-i/_index.md")
+	files, err := filepath.Glob("../../site/content/docs/how-do-i/*.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]string{} // question -> page slug it links to
+	link := regexp.MustCompile(`(?m)^- \[(.+\?)\]\(/docs/how-do-i/([a-z-]+)/#[^)]*\)$`)
+	for _, m := range link.FindAllStringSubmatch(index, -1) {
+		listed[m[1]] = m[2]
+	}
+	if len(listed) == 0 {
+		t.Fatal("found no recipe links in the index -- extraction broke, fix the test")
+	}
+	recipes := map[string]bool{}
+	for _, f := range files {
+		page := strings.TrimSuffix(filepath.Base(f), ".md")
+		if page == "_index" {
+			continue
+		}
+		for _, p := range cookbookPairs(readFileT(t, f)) {
+			recipes[p[0]] = true
+			got, ok := listed[p[0]]
+			switch {
+			case !ok:
+				t.Errorf("recipe %q (%s.md) is missing from the cookbook index", p[0], page)
+			case got != page:
+				t.Errorf("index links %q to page %q, but the recipe is on %q", p[0], got, page)
+			}
+		}
+	}
+	for q := range listed {
+		if !recipes[q] {
+			t.Errorf("index lists %q, which no recipe page answers", q)
+		}
+	}
+}

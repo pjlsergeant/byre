@@ -122,8 +122,9 @@ type section struct {
 	fields []fieldID
 }
 
-// labelWidth is the padded width of the label column ("Dockerfile before" is longest).
-const labelWidth = 17
+// labelWidth is the padded width of the label column ("Dockerfile at start"
+// and "Copy agent settings" are longest).
+const labelWidth = 19
 
 // accentColor is the ONE structural color: the cursor, section headers, and
 // the focused picker selection. ANSI 4-bit, so the terminal theme picks the
@@ -796,7 +797,7 @@ func (m model) updateForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// tier the UI doesn't edit). Require a clean state first: $EDITOR sees the
 		// on-disk file, so unsaved structured edits would be lost or clobbered.
 		if m.dirty() {
-			m.errMsg = "save (ctrl+s) or discard changes before editing the file in $EDITOR"
+			m.errMsg = "save (^s) or discard changes before editing the file in $EDITOR"
 			return m, nil
 		}
 		// $EDITOR writes the file directly, so the deferred store setup must
@@ -1181,11 +1182,11 @@ func (m model) viewForm() string {
 	case m.confirmOverwrite:
 		b.WriteString(errStyle.Render("● This file changed on disk since you opened it — overwrite it with what's on screen? (y/N)"))
 	case m.confirmQuit:
-		b.WriteString(errStyle.Render("● Unsaved changes — press esc/^q/^c again to discard, or ctrl+s to save"))
+		b.WriteString(errStyle.Render("● Unsaved changes — press esc/^q/^c again to discard, or ^s to save"))
 	case m.errMsg != "":
 		b.WriteString(m.errLine(m.errMsg))
 	case m.dirty():
-		b.WriteString(errStyle.Render("● Unsaved changes") + dimStyle.Render("  (ctrl+s to save)"))
+		b.WriteString(errStyle.Render("● Unsaved changes") + dimStyle.Render("  (^s to save)"))
 	case m.status != "":
 		b.WriteString(statusNote(m.status))
 	default:
@@ -1385,7 +1386,7 @@ func (m model) renderValue(f fieldID, focused bool) string {
 			if m.postureNow() == "" {
 				s += dimStyle.Render("  — unenforced (no firewall skill)")
 			} else {
-				s += dimStyle.Render("  — unenforced (network open; !closures still bite)")
+				s += dimStyle.Render("  — unenforced (network open; only your !host blocks apply)")
 			}
 		}
 		if focused {
@@ -1625,7 +1626,7 @@ func (m model) sharedAuthLine() string {
 			// state since the 2026-08-23 ADR 0049 amendment — the warning the
 			// other surfaces print lands here too, on the row that owns the key.
 			parts = append(parts, packages.EscapeTerminal(a)+" → yes"+
-				warnStyle.Render("  ⚠ legacy entry (no companion recorded) — the next save drops it; "+config.SharedAuthReRecordRemedy))
+				warnStyle.Render("  ⚠ legacy entry (no shared-login skill recorded) — the next save drops it; "+config.SharedAuthReRecordRemedy))
 			continue
 		}
 		row := packages.EscapeTerminal(a) + " → " + packages.EscapeTerminal(pick)

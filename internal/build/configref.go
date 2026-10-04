@@ -48,7 +48,7 @@ func StripSiteReference(src []byte) ([]byte, error) {
 	}
 	body := rest[end+5:]
 	body = siteLinkRe.ReplaceAll(body, []byte("$1 (https://getbyre.com$2)"))
-	head := "# byre configuration reference\n\n" +
+	head := "# byre config file reference\n\n" +
 		"The complete config vocabulary, as published at\n" +
 		"https://getbyre.com/docs/configuration-reference/ -- baked into this box\n" +
 		"so it is readable offline.\n\n"

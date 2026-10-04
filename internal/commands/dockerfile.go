@@ -54,11 +54,12 @@ func Dockerfile(s Streams, projectDir string) error {
 // firewall) is enabled: outside byre this image fails closed at its launch
 // gate, and the reader deserves to learn that from the artifact itself.
 const ejectGateComment = `# NOTE (byre): this image expects byre's launch-time firewall.
-# A netns hook (the firewall skill) applies egress rules from OUTSIDE the
-# container at launch; the baked launch gate (/etc/byre/launch-gate) waits for
-# that and exits after ~30s if it never comes -- failing closed rather than
-# running unwalled. Ejected from byre, either:
-#   - replay the netns helper yourself: byre ejectfirewall > firewall.sh
+# The firewall skill applies egress rules from OUTSIDE the container at
+# launch; the baked launch gate (/etc/byre/launch-gate) waits for that and
+# exits after ~30s if it never comes -- failing closed rather than running
+# unwalled. Ejected from byre, either:
+#   - apply the rules yourself: byre ejectfirewall > firewall.sh, then
+#     sh firewall.sh <container name> right after starting the box
 #   - or run WITHOUT the walls: delete /etc/byre/launch-gate from the image
 #     (or set BYRE_LAUNCH_GATE_FILE=/dev/null), accepting an open network.
 
@@ -129,7 +130,7 @@ func DockerRun(s Streams, projectDir string) error {
 	// alone yields a box that dies at its launch gate. Stderr, so the
 	// copy-pasteable stdout line stays clean.
 	if len(rv.skills.NetnsInits()) > 0 {
-		fmt.Fprintln(s.Err, "byre: note — this project runs a firewall byre applies at launch; started with just this command, the box fails closed at its launch gate (~30s). `byre ejectfirewall` prints the netns helper to run alongside it.")
+		fmt.Fprintln(s.Err, "byre: note — this project runs a firewall byre applies at launch; started with just this command, the box fails closed at its launch gate (~30s). `byre ejectfirewall` prints the firewall script to run alongside it.")
 	}
 	// The credential twin of that note: byre delivers the values after start,
 	// over an exec into the box, and nothing outside byre does.
@@ -174,14 +175,14 @@ func EjectFirewall(s Streams, projectDir string) error {
 	}
 	hooks := rv.skills.NetnsInits()
 	if len(hooks) == 0 {
-		return fmt.Errorf("no netns hooks (firewall) enabled for this project — nothing to eject")
+		return fmt.Errorf("no firewall skill is enabled for this project — nothing to eject")
 	}
 	engine, ident := resolveEngineIdentity(rv.cfg.Config, boxWritableRoots(paths))
 	image := imageTag(paths.ID, ident.UID, ident.GID)
 
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\n")
-	b.WriteString("# byre ejectfirewall — the firewall netns helper byre runs for " + paths.ID + ",\n")
+	b.WriteString("# byre ejectfirewall — the firewall rules byre applies from outside the box for " + paths.ID + ",\n")
 	b.WriteString("# as a standalone script. Start the box first (see `byre dockerrun`); it\n")
 	b.WriteString("# waits at its launch gate (~30s) for this to apply and verify the egress\n")
 	b.WriteString("# rules, and proceeds only then (no rules = the box exits, failing closed).\n")

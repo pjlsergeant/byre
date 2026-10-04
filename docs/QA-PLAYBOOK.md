@@ -32,9 +32,9 @@ The full first-contact flow, wizard to working agent.
    override), then the wizard: `Template — go node python none [none]:`.
 2. Enter (none) → `Agent — claude codex gemini grok opencode none [none]:`
    → type `opencode`, Enter.
-   Expect: `Use machine-wide credentials to log in to opencode?
-   [y/N, i for info]:` — bare line, NO provenance parenthetical (bundled
-   claimant), no note line above.
+   Expect: `Use your shared login for opencode? (one login for every
+   project that opts in) [y/N, i for info]:` — bare line, NO `(via ...)`
+   provenance parenthetical (bundled claimant), no note line above.
 3. `i`, Enter. Expect: the skill named with "(bundled with byre)", the
    machine-wide volume named, y/n write scopes, save-as-default's
    prefill-only effect. Question re-asked after.
@@ -43,7 +43,7 @@ The full first-contact flow, wizard to working agent.
    to this project's byre.config; default.config gains `agent` +
    `shared_auth` favourites only.
 5. Box launches into the firstrun login: "Pick a provider below; stored
-   machine-wide (shared-auth: all your byre projects)."
+   in your shared login, used by every byre project that opts in."
    [liveness leg, capped key] provider → API key → paste → opencode TUI
    up, model line populated; a trivial prompt answers.
 6. In-box: `auth.json` at the XDG data path is a SYMLINK into
@@ -193,7 +193,8 @@ wrong reason). Fresh git repo with a commit and a `.env`.
 Per agent, fresh dir + wizard (`template` Enter, agent name, decline
 save-default).
 1. Vouched agents (claude, codex, opencode): expect the sharing question
-   `Use machine-wide credentials to log in to <agent>? [y/N, i for info]:`
+   `Use your shared login for <agent>? (one login for every project that
+   opts in) [y/N, i for info]:`
    — bare line. `i` → info text names the skill "(bundled with byre)",
    the volume, y/n write scopes, save-default's prefill-only effect.
    `y` → exactly `skills = ["<agent>-shared-auth"]` in the project config.

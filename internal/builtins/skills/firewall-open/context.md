@@ -1,11 +1,15 @@
 # Network: open, with a denylist (byre firewall-open skill)
 
-This box's outbound network is OPEN — except for a short list of hosts the
-user has deliberately blocked (`!host` entries in the byre config). Their IPs
-were resolved when the session started and every packet to them is dropped: a
-connection to one that hangs and times out is the block working, not an
-outage.
+This box's outbound network is OPEN -- except for a short list of hosts the
+user has deliberately blocked (`!host` entries in the byre config, or
+`!host:port` to block just one port). Their IPs were resolved when the
+session started and every packet to those IPs is dropped: a connection to
+one that hangs and times out is the block working, not an outage.
 
+- The drops match IP addresses, not names: any other host that shares an
+  IP with a blocked one (common behind CDNs and shared hosting) is blocked
+  too. If a host you were not told about hangs, check whether it resolves
+  to the same address as a blocked one (`dig +short host`).
 - The drops live in the box's network namespace and were applied from
   outside; nothing inside the box can change them. `byre status` on the host
   lists the blocked hosts (the `Closed:` rows).
@@ -19,5 +23,6 @@ outage.
 - Everything else is reachable normally: installs, git, arbitrary APIs. If a
   NON-blocked host misbehaves, that's a real network problem, not this skill.
 - To tell blocked from down, this box has `ping`, `traceroute`,
-  `dig`/`nslookup`, `curl`, `telnet`, and `nc`. Cross-check the host against
+  `dig`/`nslookup`, `curl`, `telnet`, and `nc` (bound probes with a
+  timeout, e.g. `curl --max-time 5`, so a drop does not hang you). Cross-check the host against
   the user's blocked list before reporting a problem.
