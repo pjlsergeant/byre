@@ -22,10 +22,15 @@ the rationale lives.
   -- a `deliveryVerdict` handed whole to `Fprintln` (context.go:227,
   mcp.go:163; claudeskill.go:131 looks the same, unrun).
 
-- [ ] (XS) **Bash-owned credential refusal gives the wrong remedy for a new
-  row** (field QA 2026-10-03): at `credentials set` and in the editor it says
-  `unset X, then set it under another key`, but no row exists, so `unset`
-  fails. Right for a hand-planted row only; say "pick another key" when none.
+- [ ] (XS) **Editor Base image row ignores the template's base** (docs audit
+  2026-10-04): on a `byre/go` project it shows "(defaults to debian:bookworm)"
+  though the box builds on `golang:1.26-bookworm` -- `renderValue` in
+  `configui/form.go` doesn't consult the template's `base`.
+
+- [ ] (S) **Editor gap: volume `scope` and `seed`** (docs audit 2026-10-04,
+  editor > command > TOML rule): the Volumes item editor sets name, target,
+  role and sharing but cannot set `scope = "machine"` or `seed`, so those
+  recipes fall back to the config file reference.
 
 - [ ] (XS) **Env picker shows a stale argument beside `(no argument)`**
   (field QA 2026-10-03): override a `git:user.name` row, move to `tz:`/`cwd:`/
@@ -50,6 +55,17 @@ the rationale lives.
   set to `engine = "podman"` -> status there says `Container: not running`
   though the launch record says docker; `byre shell`/`deliver` find it.
   Evidence: ~/scratch/fieldqa-20261003/evidence/A-lr-8.txt.
+
+- [ ] (S) **`byre credentials reset`** (Pete, 2026-10-04 docs audit): a
+  forgotten passphrase has no command-level recovery -- `unset` keeps the
+  file's identity and `rekey` needs the old passphrase, so the documented
+  fix is hand-deleting the `[credentials]` block. Add a confirmed command
+  that discards one file's identity and its rows; then switch the docs to it.
+
+- [ ] (S) **`byre dockerfile --context DIR`** (Pete, 2026-10-04 docs audit):
+  write a complete, buildable context (Dockerfile + staged files) so eject is
+  one command; today the docs point at `~/.byre/projects/<id>/context/`.
+  Update the eject docs and the "easy exit" pitch when it ships.
 
 - [ ] (S) **Retire the shared_auth legacy parser arms when their warnings go
   quiet** (ADR 0049 #1/#2, amended policy): the write side and the warning
