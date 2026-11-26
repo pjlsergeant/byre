@@ -41,6 +41,12 @@ func (m *model) loadText(v string) {
 	m.textEdited = false
 }
 
+// textClipped reports whether the textarea dropped lines when the text was
+// loaded (it holds at most 10,000).
+func (m model) textClipped() bool {
+	return strings.Count(m.textShown, "\n") < strings.Count(m.textRaw, "\n")
+}
+
 // typed reports whether the buffer is no longer the loaded text: changed by a
 // keystroke since loading (sticky, so typing it back does not revive the
 // hidden original), or differing from it however it got there.
@@ -123,6 +129,15 @@ func (m model) updateText(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.textErr = ""
 		m.prosePath = f.Name()
 		return m, openEditor(m.prosePath, m.editorRoots)
+	}
+	if m.textClipped() {
+		// The widget holds only the first lines; typing would save that
+		// prefix and drop the rest.
+		m.textErr = "This text is longer than this screen can hold. ^e edits it in $EDITOR; esc goes back."
+		if !textHasEditor(m.textField) {
+			m.textErr = "This text is longer than this screen can hold; edit it in the config file (^e on the form). esc goes back."
+		}
+		return m, nil
 	}
 	before := m.ta.Value()
 	var cmd tea.Cmd

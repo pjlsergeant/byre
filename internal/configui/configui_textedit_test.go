@@ -232,3 +232,26 @@ func TestTypingReplacesTabsForGood(t *testing.T) {
 		t.Fatal("a typed buffer must save what the screen shows, not the hidden original")
 	}
 }
+
+// A block longer than the textarea holds is never saved as the widget's
+// prefix: typing is refused (naming ^e), and an untouched ^s keeps it all.
+func TestOverlongBlockIsNotTruncatedByTyping(t *testing.T) {
+	body := make([]string, 10050)
+	for i := range body {
+		body[i] = "RUN step"
+	}
+	m := newModel("t", filepath.Join(t.TempDir(), "x.config"), config.Config{DockerfilePre: body}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
+	m = m.openText(fDockerfilePre)
+	if !m.textClipped() {
+		t.Skip("the textarea now holds this many lines; the guard is moot")
+	}
+	mm, _ := m.updateText(key("x"))
+	m = mm.(model)
+	if !strings.Contains(m.textErr, "^e") {
+		t.Fatalf("typing into a clipped block must be refused naming ^e: %q", m.textErr)
+	}
+	mm, _ = m.updateText(tea.KeyMsg{Type: tea.KeyCtrlS})
+	if got := mm.(model).assemble().DockerfilePre; len(got) != len(body) {
+		t.Fatalf("saved %d lines, want all %d", len(got), len(body))
+	}
+}
