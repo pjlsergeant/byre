@@ -137,10 +137,10 @@ func (m model) viewText() string {
 		title += dimStyle.Render("  (" + key + ")") // keep the TOML key discoverable
 	}
 	title += dimStyle.Render("  ·  " + m.title) // crumb, hand-built around the key hint
-	sub := "(one per line)"
+	// ^e is named in the help line, worded as on every screen where it opens
+	// the user's editor.
 	help := helpLine("^s", "accept + save", "esc", "cancel")
 	if textHasEditor(m.textField) {
-		sub = "(one per line — ^e opens it in $EDITOR)"
 		help = helpLine("^e", "$EDITOR", "^s", "accept + save", "esc", "cancel")
 	}
 	errLine := ""
@@ -149,7 +149,7 @@ func (m model) viewText() string {
 	}
 	return fmt.Sprintf("%s\n%s\n\n%s\n\n%s%s\n",
 		title,
-		dimStyle.Render(sub),
+		dimStyle.Render("(one per line)"),
 		m.ta.View(),
 		errLine,
 		help)

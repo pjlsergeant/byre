@@ -28,8 +28,8 @@ func editorLeg(t *testing.T, m model, saved string) model {
 }
 
 // ^e on a Dockerfile fragment round-trips the buffer through $EDITOR back
-// into the overlay -- unaccepted until ^s, then stored as typed text is (one
-// item per non-blank line) -- past the 99 lines typing stops at.
+// into the overlay -- unaccepted until ^s, then stored as written -- past
+// the 99 lines typing stops at.
 func TestDockerfileOverlayEditorRoundTrip(t *testing.T) {
 	m := newModel("t", filepath.Join(t.TempDir(), "x.config"), config.Config{DockerfilePre: []string{"RUN old"}}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
 	m = m.openText(fDockerfilePre)
@@ -63,8 +63,8 @@ func TestDockerfileOverlayEditorRoundTrip(t *testing.T) {
 	}
 	mm, _ = m.updateText(tea.KeyMsg{Type: tea.KeyCtrlS})
 	m = mm.(model)
-	if got, want := m.assemble().DockerfilePre, nonEmptyLines(strings.Join(lines, "\n")); !reflect.DeepEqual(got, want) {
-		t.Fatalf("accepted text stored %d lines, want %d", len(got), len(want))
+	if got := m.assemble().DockerfilePre; !reflect.DeepEqual(got, lines) {
+		t.Fatalf("accepted text stored %d lines, want %d as written", len(got), len(lines))
 	}
 }
 
@@ -100,5 +100,74 @@ func TestTextOverlayEditorCallout(t *testing.T) {
 	}
 	if _, cmd := mr.updateText(key("ctrl+e")); cmd != nil {
 		t.Fatal("^e on run_args must do nothing")
+	}
+}
+
+// An edited Dockerfile block is stored as written: a heredoc body's
+// indentation and blank lines are the file the image gets. Only blank lines
+// around the block go. run_args, one flag per line, is still trimmed.
+func TestEditedDockerfileBlockKeepsItsShape(t *testing.T) {
+	m := newModel("t", filepath.Join(t.TempDir(), "x.config"), config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
+	body := []string{
+		"RUN cat > /etc/app.yaml <<'EOF'",
+		"server:",
+		"  port: 8080",
+		"",
+		"  host: 0.0.0.0",
+		"EOF",
+	}
+	m = m.openText(fDockerfilePost)
+	m.ta.SetValue("\n\n" + strings.Join(body, "\n") + "\n  \n")
+	mm, _ := m.updateText(tea.KeyMsg{Type: tea.KeyCtrlS})
+	m = mm.(model)
+	if got := m.assemble().DockerfilePost; !reflect.DeepEqual(got, body) {
+		t.Fatalf("dockerfile_post = %q, want %q", got, body)
+	}
+	if m.errMsg != "" || !m.savedOnce {
+		t.Fatalf("save failed: %q", m.errMsg)
+	}
+	disk, err := config.ParseFile(m.filePath, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(disk.DockerfilePost, body) {
+		t.Fatalf("on disk dockerfile_post = %q, want %q", disk.DockerfilePost, body)
+	}
+
+	m = m.openText(fRunArgs)
+	m.ta.SetValue("  --cap-add=NET_ADMIN\n\n--privileged  ")
+	mm, _ = m.updateText(tea.KeyMsg{Type: tea.KeyCtrlS})
+	m = mm.(model)
+	if got, want := m.assemble().RunArgs, []string{"--cap-add=NET_ADMIN", "--privileged"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("run_args = %q, want %q", got, want)
+	}
+}
+
+// Every screen where ^e opens the user's editor names it the same way in its
+// help line: the whole-file form, [[context]] inline prose, and the
+// Dockerfile overlays.
+func TestEditorKeyIsNamedAlikeEverywhere(t *testing.T) {
+	m := newModel("t", filepath.Join(t.TempDir(), "x.config"), config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
+	m.width, m.height = 120, 40
+	const want = "$EDITOR"
+	mc := m
+	mc.listField = fContext
+	mc = mc.startItem(-1)
+	screens := map[string]string{
+		"form":              m.View(),
+		"context prose":     mc.viewItem(),
+		"dockerfile before": m.openText(fDockerfilePre).viewText(),
+		"dockerfile after":  m.openText(fDockerfilePost).viewText(),
+	}
+	for name, v := range screens {
+		last := ""
+		for _, l := range strings.Split(strings.TrimRight(v, "\n"), "\n") {
+			if strings.Contains(l, "^e") {
+				last = l
+			}
+		}
+		if !strings.Contains(last, "^e") || !strings.Contains(last, want) {
+			t.Errorf("%s: no \"^e %s\" in its help:\n%s", name, want, v)
+		}
 	}
 }

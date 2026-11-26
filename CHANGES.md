@@ -4,8 +4,15 @@
 
 - **The Dockerfile before/after screens open in your `$EDITOR`.**
   `^e` on either one hands what's there to your editor and brings back
-  what you save; `^s` keeps it, Esc throws it away. The screen and its
-  help line name the key. `site/content/docs/configuration.md`.
+  what you save; `^s` keeps it, Esc throws it away. Every screen where
+  `^e` opens your editor now says so the same way, `^e $EDITOR` in its
+  help line -- the standing-instructions editor gains it.
+  `site/content/docs/configuration.md`.
+- **Edited Dockerfile lines are saved as written.** The editor used to
+  drop blank lines and leading spaces from a `dockerfile_pre` /
+  `dockerfile_post` you changed, which rewrote the body of a
+  `RUN <<EOF` heredoc. It now keeps them, trimming only blank lines
+  around the block. `run_args` is still one trimmed flag per line.
 
 ## v1.15.0 — 2026-11-26
 

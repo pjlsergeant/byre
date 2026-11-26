@@ -53,7 +53,9 @@ The editor shows one screen, organized the way `byre status` reports:
 - **Advanced.** Extra engine `run_args`, `[files]` copied into the
   image, and raw Dockerfile lines that run before and after byre's own.
   The two Dockerfile screens open in your `$EDITOR` with `^e`; what you
-  save there comes back to the screen, and `^s` keeps it.
+  save there comes back to the screen, and `^s` keeps it, exactly as
+  written -- indentation and blank lines included, so a `RUN <<EOF`
+  heredoc builds the file you wrote. `run_args` is one flag per line.
 - **Extends.** Chain this project onto a shared config layer.
 
 Everything inherited is labeled with where it came from -- a template,

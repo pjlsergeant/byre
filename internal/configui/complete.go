@@ -315,22 +315,39 @@ func (m model) assemble() config.Config {
 			out.Skills = append(out.Skills, s)
 		}
 	}
-	// Raw blocks round-trip VERBATIM when untouched (preserving hand-formatting —
-	// indented Dockerfile continuations, blank lines); only a block the user
-	// actually edited gets normalized via splitLines.
-	out.RunArgs = rawSlice(m.runArgs, m.base.RunArgs)
-	out.DockerfilePre = rawSlice(m.dfPre, m.base.DockerfilePre)
-	out.DockerfilePost = rawSlice(m.dfPost, m.base.DockerfilePost)
+	// Raw blocks round-trip VERBATIM when untouched. An edited run_args is one
+	// flag per non-blank line, trimmed: the spaces are not part of a flag. An
+	// edited Dockerfile block keeps its lines as written -- a heredoc body's
+	// indentation and blank lines are file content the image is built from.
+	out.RunArgs = rawSlice(m.runArgs, m.base.RunArgs, nonEmptyLines)
+	out.DockerfilePre = rawSlice(m.dfPre, m.base.DockerfilePre, verbatimLines)
+	out.DockerfilePost = rawSlice(m.dfPost, m.base.DockerfilePost, verbatimLines)
 	return out
 }
 
 // rawSlice keeps the original slice verbatim when the edited text still matches
-// it (untouched), else re-parses the edited text one item per line.
-func rawSlice(text string, orig []string) []string {
+// it (untouched), else splits the edited text with split.
+func rawSlice(text string, orig []string, split func(string) []string) []string {
 	if text == strings.Join(orig, "\n") {
 		return orig
 	}
-	return nonEmptyLines(text)
+	return split(text)
+}
+
+// verbatimLines splits s into its lines exactly as written, dropping only
+// blank lines at the start and end of the block (and a CR before each LF).
+func verbatimLines(s string) []string {
+	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	for len(lines) > 0 && strings.TrimSpace(lines[0]) == "" {
+		lines = lines[1:]
+	}
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	return lines
 }
 
 func nilIfEmpty(s []string) []string {

@@ -2041,6 +2041,10 @@ func (m model) viewItem() string {
 	switch {
 	case m.listField == fEnv && isCredentialScheme(m.itemMode):
 		hint = helpLine("tab", "next", "^e", "multiline", "^s", "save credential only", "esc", "cancel")
+	case m.listField == fContext && m.itemMode == 0:
+		// Inline prose is edited only in the user's editor; the help line
+		// names it the way every screen that opens $EDITOR does.
+		hint = helpLine("tab", "next", "←/→", strings.ToLower(m.itemModeLabel), "^e", "$EDITOR", "enter", "accept", "^s", "save", "esc", "cancel")
 	case m.listField == fMounts:
 		hint = helpLine("tab", "next", "→", "accept suggestion", "←/→", "mode", "enter", "accept", "^s", "save", "esc", "cancel")
 	case m.itemHasMode2:
