@@ -50,6 +50,10 @@ The editor shows one screen, organized the way `byre status` reports:
   `byre config --global` this section lists the machine-wide volumes
   (shared agent logins), and this is the only way byre ever deletes
   one.
+- **Advanced.** Extra engine `run_args`, `[files]` copied into the
+  image, and raw Dockerfile lines that run before and after byre's own.
+  The two Dockerfile screens open in your `$EDITOR` with `^e`; what you
+  save there comes back to the screen, and `^s` keeps it.
 - **Extends.** Chain this project onto a shared config layer.
 
 Everything inherited is labeled with where it came from -- a template,

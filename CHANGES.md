@@ -1,5 +1,12 @@
 # Changes
 
+## unreleased
+
+- **The Dockerfile before/after screens open in your `$EDITOR`.**
+  `^e` on either one hands what's there to your editor and brings back
+  what you save; `^s` keeps it, Esc throws it away. The screen and its
+  help line name the key. `site/content/docs/configuration.md`.
+
 ## v1.15.0 — 2026-11-26
 
 - **Shared logins can be deleted or cleared from `byre config

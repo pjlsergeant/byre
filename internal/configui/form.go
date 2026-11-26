@@ -350,6 +350,9 @@ type model struct {
 	// modeText (freeform text-block editor)
 	ta        textarea.Model
 	textField fieldID
+	// textErr is the overlay's own error line (a failed $EDITOR round-trip):
+	// the overlay doesn't render errMsg.
+	textErr string
 
 	// modeItem
 	inputs      []textinput.Model
@@ -744,6 +747,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.ClearScreen
 	case editorClosedMsg:
 		if m.prosePath != "" {
+			if m.mode == modeText {
+				return m.onTextEditorClosed(msg.err), nil
+			}
 			return m.onProseEditorClosed(msg.err), nil
 		}
 		return m.onEditorClosed(msg.err), nil

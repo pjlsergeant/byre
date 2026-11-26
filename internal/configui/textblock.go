@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/pjlsergeant/byre/internal/hostopen"
 )
 
 // openText opens the multi-line editor for a raw text field (run_args /
@@ -22,7 +24,14 @@ func (m model) openText(f fieldID) model {
 	// in (the overlay doesn't render errMsg, so it would lurk invisibly and
 	// reappear on cancel).
 	m.errMsg = ""
+	m.textErr = ""
 	return m
+}
+
+// textHasEditor says which overlays offer ^e: the Dockerfile fragments,
+// which are code and want a real editor. run_args is one flag per line.
+func textHasEditor(f fieldID) bool {
+	return f == fDockerfilePre || f == fDockerfilePost
 }
 
 func (m model) textValue(f fieldID) string {
@@ -65,10 +74,61 @@ func (m model) updateText(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.mode = modeForm
 		m.ta.Blur()
 		return m, nil
+	case "ctrl+e":
+		// The buffer goes to $EDITOR as a temp file and comes back into the
+		// overlay, still unaccepted: ^s saves it and esc discards it, as for
+		// typing. The .Dockerfile suffix is what editors key syntax on.
+		if !textHasEditor(m.textField) {
+			return m, nil
+		}
+		f, err := hostopen.PlainCreateTemp("", "byre-*.Dockerfile", hostopen.ProcessTemp)
+		if err != nil {
+			m.textErr = err.Error()
+			return m, nil
+		}
+		if _, err := f.WriteString(m.ta.Value() + "\n"); err != nil {
+			f.Close()
+			hostopen.PlainRemove(f.Name(), hostopen.ByreCreated)
+			m.textErr = err.Error()
+			return m, nil
+		}
+		if err := f.Close(); err != nil {
+			hostopen.PlainRemove(f.Name(), hostopen.ByreCreated)
+			m.textErr = err.Error()
+			return m, nil
+		}
+		m.textErr = ""
+		m.prosePath = f.Name()
+		return m, openEditor(m.prosePath, m.editorRoots)
 	}
 	var cmd tea.Cmd
 	m.ta, cmd = m.ta.Update(msg)
 	return m, cmd
+}
+
+// onTextEditorClosed loads the $EDITOR copy back into the overlay. One
+// trailing newline is the file's line terminator, not content (written on
+// the way out, and what editors add); everything else, blank lines and
+// indentation included, comes back as it was written.
+func (m model) onTextEditorClosed(err error) model {
+	path := m.prosePath
+	m.prosePath = ""
+	defer hostopen.PlainRemove(path, hostopen.ByreCreated)
+	if err != nil {
+		m.textErr = "$EDITOR: " + err.Error()
+		return m
+	}
+	b, rerr := hostopen.PlainReadFile(path, hostopen.ByreCreated)
+	if rerr != nil {
+		m.textErr = rerr.Error()
+		return m
+	}
+	v := strings.TrimSuffix(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
+	m.ta.SetValue(v)
+	m.ta.CursorEnd()
+	m.ta.Focus()
+	m.textErr = ""
+	return m
 }
 
 func (m model) viewText() string {
@@ -77,11 +137,22 @@ func (m model) viewText() string {
 		title += dimStyle.Render("  (" + key + ")") // keep the TOML key discoverable
 	}
 	title += dimStyle.Render("  ·  " + m.title) // crumb, hand-built around the key hint
-	return fmt.Sprintf("%s\n%s\n\n%s\n\n%s\n",
+	sub := "(one per line)"
+	help := helpLine("^s", "accept + save", "esc", "cancel")
+	if textHasEditor(m.textField) {
+		sub = "(one per line — ^e opens it in $EDITOR)"
+		help = helpLine("^e", "$EDITOR", "^s", "accept + save", "esc", "cancel")
+	}
+	errLine := ""
+	if m.textErr != "" {
+		errLine = m.errLine(m.textErr) + "\n\n"
+	}
+	return fmt.Sprintf("%s\n%s\n\n%s\n\n%s%s\n",
 		title,
-		dimStyle.Render("(one per line)"),
+		dimStyle.Render(sub),
 		m.ta.View(),
-		helpLine("^s", "accept + save", "esc", "cancel"))
+		errLine,
+		help)
 }
 
 // nonEmptyLines splits a textarea value into trimmed, non-blank lines -- the

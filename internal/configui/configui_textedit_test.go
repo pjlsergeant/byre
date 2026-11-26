@@ -1,0 +1,104 @@
+package configui
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/pjlsergeant/byre/internal/config"
+)
+
+// editorLeg simulates the $EDITOR half of the overlay's ^e: the temp file ^e
+// wrote is replaced with what the user saved, then the editor closes.
+func editorLeg(t *testing.T, m model, saved string) model {
+	t.Helper()
+	if m.prosePath == "" {
+		t.Fatal("^e must hand a temp file to $EDITOR")
+	}
+	if err := os.WriteFile(m.prosePath, []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mm, _ := m.Update(editorClosedMsg{})
+	return mm.(model)
+}
+
+// ^e on a Dockerfile fragment round-trips the buffer through $EDITOR back
+// into the overlay -- unaccepted until ^s, then stored as typed text is (one
+// item per non-blank line) -- past the 99 lines typing stops at.
+func TestDockerfileOverlayEditorRoundTrip(t *testing.T) {
+	m := newModel("t", filepath.Join(t.TempDir(), "x.config"), config.Config{DockerfilePre: []string{"RUN old"}}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
+	m = m.openText(fDockerfilePre)
+	mm, cmd := m.updateText(key("ctrl+e"))
+	m = mm.(model)
+	if cmd == nil {
+		t.Fatal("^e must open $EDITOR")
+	}
+	got, err := os.ReadFile(m.prosePath)
+	if err != nil || string(got) != "RUN old\n" {
+		t.Fatalf("$EDITOR must get the buffer: %q, %v", got, err)
+	}
+	path := m.prosePath
+
+	lines := []string{"RUN foo \\", "    && bar", "", "RUN baz"}
+	for i := 0; i < 150; i++ {
+		lines = append(lines, "RUN step")
+	}
+	m = editorLeg(t, m, strings.Join(lines, "\n")+"\n")
+	if m.mode != modeText || m.prosePath != "" {
+		t.Fatalf("closing $EDITOR must return to the overlay: mode=%v prosePath=%q", m.mode, m.prosePath)
+	}
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("temp file must be removed: %v", err)
+	}
+	if m.assemble().DockerfilePre[0] != "RUN old" {
+		t.Fatal("the editor's text must wait for ^s, not apply on return")
+	}
+	if m.ta.Value() != strings.Join(lines, "\n") {
+		t.Fatal("the overlay must hold the editor's text as written, final newline aside")
+	}
+	mm, _ = m.updateText(tea.KeyMsg{Type: tea.KeyCtrlS})
+	m = mm.(model)
+	if got, want := m.assemble().DockerfilePre, nonEmptyLines(strings.Join(lines, "\n")); !reflect.DeepEqual(got, want) {
+		t.Fatalf("accepted text stored %d lines, want %d", len(got), len(want))
+	}
+}
+
+// A failed editor run stays on the overlay with the buffer as it was and the
+// failure on screen.
+func TestDockerfileOverlayEditorFailureKeepsTheBuffer(t *testing.T) {
+	m := newModel("t", filepath.Join(t.TempDir(), "x.config"), config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
+	m = m.openText(fDockerfilePost)
+	m.ta.SetValue("RUN typed")
+	mm, _ := m.updateText(key("ctrl+e"))
+	m = mm.(model)
+	mm, _ = m.Update(editorClosedMsg{err: errors.New("exit status 1")})
+	m = mm.(model)
+	if m.mode != modeText || m.ta.Value() != "RUN typed" {
+		t.Fatalf("mode=%v buffer=%q", m.mode, m.ta.Value())
+	}
+	if !strings.Contains(m.viewText(), "exit status 1") {
+		t.Fatalf("the failure must show on the overlay:\n%s", m.viewText())
+	}
+}
+
+// The Dockerfile overlays name ^e; run_args, one flag per line, has none.
+func TestTextOverlayEditorCallout(t *testing.T) {
+	m := newModel("t", filepath.Join(t.TempDir(), "x.config"), config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
+	for _, f := range []fieldID{fDockerfilePre, fDockerfilePost} {
+		if v := m.openText(f).viewText(); !strings.Contains(v, "^e") || !strings.Contains(v, "$EDITOR") {
+			t.Fatalf("%s overlay must call out ^e:\n%s", fieldLabel(f), v)
+		}
+	}
+	mr := m.openText(fRunArgs)
+	if strings.Contains(mr.viewText(), "^e") {
+		t.Fatalf("run_args offers no ^e:\n%s", mr.viewText())
+	}
+	if _, cmd := mr.updateText(key("ctrl+e")); cmd != nil {
+		t.Fatal("^e on run_args must do nothing")
+	}
+}
