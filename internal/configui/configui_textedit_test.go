@@ -171,3 +171,35 @@ func TestEditorKeyIsNamedAlikeEverywhere(t *testing.T) {
 		}
 	}
 }
+
+// The textarea rewrites tabs as spaces; a Makefile heredoc's recipe tabs
+// must survive both an untouched ^s and a round-trip through $EDITOR, and
+// the screen says why typing would lose them.
+func TestDockerfileTabsSurviveTheTextarea(t *testing.T) {
+	body := []string{"RUN cat > Makefile <<'EOF'", "all:", "\tgo build ./...", "EOF"}
+	m := newModel("t", filepath.Join(t.TempDir(), "x.config"), config.Config{DockerfilePost: body}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
+	m = m.openText(fDockerfilePost)
+	if !strings.Contains(m.viewText(), "^e edits them intact") {
+		t.Fatalf("the screen must say the tabs survive only untouched or via ^e:\n%s", m.viewText())
+	}
+	mm, _ := m.updateText(tea.KeyMsg{Type: tea.KeyCtrlS})
+	m = mm.(model)
+	if got := m.assemble().DockerfilePost; !reflect.DeepEqual(got, body) {
+		t.Fatalf("untouched ^s rewrote the tabs: %q", got)
+	}
+
+	m = m.openText(fDockerfilePost)
+	mm, _ = m.updateText(key("ctrl+e"))
+	m = mm.(model)
+	sent, err := os.ReadFile(m.prosePath)
+	if err != nil || !strings.Contains(string(sent), "\tgo build") {
+		t.Fatalf("$EDITOR must get the tabs: %q, %v", sent, err)
+	}
+	edited := append(append([]string{}, body[:3]...), "\tgo test ./...", "EOF")
+	m = editorLeg(t, m, strings.Join(edited, "\n")+"\n")
+	mm, _ = m.updateText(tea.KeyMsg{Type: tea.KeyCtrlS})
+	m = mm.(model)
+	if got := m.assemble().DockerfilePost; !reflect.DeepEqual(got, edited) {
+		t.Fatalf("the editor's tabs were rewritten: %q", got)
+	}
+}

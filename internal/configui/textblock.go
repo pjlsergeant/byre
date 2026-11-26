@@ -15,8 +15,7 @@ import (
 // dockerfile_pre|post, one item per line).
 func (m model) openText(f fieldID) model {
 	m.textField = f
-	m.ta.SetValue(m.textValue(f))
-	m.ta.CursorEnd()
+	m.loadText(m.textValue(f))
 	m.ta.Focus() // else the textarea ignores typing
 	m.mode = modeText
 	m.status = ""
@@ -32,6 +31,22 @@ func (m model) openText(f fieldID) model {
 // which are code and want a real editor. run_args is one flag per line.
 func textHasEditor(f fieldID) bool {
 	return f == fDockerfilePre || f == fDockerfilePost
+}
+
+// loadText puts v in the textarea, remembering it exactly (see textRaw).
+func (m *model) loadText(v string) {
+	m.ta.SetValue(v)
+	m.ta.CursorEnd()
+	m.textRaw, m.textShown = v, m.ta.Value()
+}
+
+// textBuffer is the overlay's text: the exact original while the user has not
+// typed since it was loaded, else what the textarea holds.
+func (m model) textBuffer() string {
+	if v := m.ta.Value(); v != m.textShown {
+		return v
+	}
+	return m.textRaw
 }
 
 func (m model) textValue(f fieldID) string {
@@ -66,7 +81,7 @@ func (m *model) setText(f fieldID, v string) {
 func (m model) updateText(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "ctrl+s":
-		m.setText(m.textField, m.ta.Value())
+		m.setText(m.textField, m.textBuffer())
 		m.mode = modeForm
 		m.ta.Blur()
 		return m.save(), nil
@@ -86,7 +101,7 @@ func (m model) updateText(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.textErr = err.Error()
 			return m, nil
 		}
-		if _, err := f.WriteString(m.ta.Value() + "\n"); err != nil {
+		if _, err := f.WriteString(m.textBuffer() + "\n"); err != nil {
 			f.Close()
 			hostopen.PlainRemove(f.Name(), hostopen.ByreCreated)
 			m.textErr = err.Error()
@@ -124,8 +139,7 @@ func (m model) onTextEditorClosed(err error) model {
 		return m
 	}
 	v := strings.TrimSuffix(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
-	m.ta.SetValue(v)
-	m.ta.CursorEnd()
+	m.loadText(v)
 	m.ta.Focus()
 	m.textErr = ""
 	return m
@@ -146,6 +160,13 @@ func (m model) viewText() string {
 	errLine := ""
 	if m.textErr != "" {
 		errLine = m.errLine(m.textErr) + "\n\n"
+	} else if m.textRaw != m.textShown {
+		// The screen cannot hold what the text has; say where it survives.
+		note := "This text has tabs or control characters the screen shows as spaces or drops. They are kept until you type here"
+		if textHasEditor(m.textField) {
+			note += "; ^e edits them intact"
+		}
+		errLine = warnStyle.Render(strings.Join(wrapLine(note+".", max(m.width, 40)), "\n")) + "\n\n"
 	}
 	return fmt.Sprintf("%s\n%s\n\n%s\n\n%s%s\n",
 		title,

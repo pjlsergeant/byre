@@ -353,6 +353,12 @@ type model struct {
 	// textErr is the overlay's own error line (a failed $EDITOR round-trip):
 	// the overlay doesn't render errMsg.
 	textErr string
+	// textRaw is the overlay's text exactly as it came in (from the config or
+	// back from $EDITOR) and textShown is what the textarea made of it: the
+	// widget rewrites tabs as spaces and drops control characters, so while
+	// the buffer still equals textShown, the text the overlay hands on is
+	// textRaw.
+	textRaw, textShown string
 
 	// modeItem
 	inputs      []textinput.Model
