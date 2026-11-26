@@ -98,8 +98,15 @@ func TestTextOverlayEditorCallout(t *testing.T) {
 	if strings.Contains(mr.viewText(), "^e") {
 		t.Fatalf("run_args offers no ^e:\n%s", mr.viewText())
 	}
-	if _, cmd := mr.updateText(key("ctrl+e")); cmd != nil {
-		t.Fatal("^e on run_args must do nothing")
+	mr.ta.SetValue("--privileged")
+	mr.ta.CursorStart()
+	mm, _ := mr.updateText(key("ctrl+e"))
+	if mm.(model).prosePath != "" {
+		t.Fatal("^e on run_args must not open $EDITOR")
+	}
+	mm, _ = mm.(model).updateText(key("x"))
+	if got := mm.(model).ta.Value(); got != "--privilegedx" {
+		t.Fatalf("^e on run_args must stay the textarea's end-of-line: %q", got)
 	}
 }
 
@@ -201,5 +208,27 @@ func TestDockerfileTabsSurviveTheTextarea(t *testing.T) {
 	m = mm.(model)
 	if got := m.assemble().DockerfilePost; !reflect.DeepEqual(got, edited) {
 		t.Fatalf("the editor's tabs were rewritten: %q", got)
+	}
+}
+
+// Typing hands on the widget's copy for good: a buffer typed back to what was
+// shown does not bring the hidden tabs back, and the screen says they went.
+func TestTypingReplacesTabsForGood(t *testing.T) {
+	body := []string{"all:", "\tgo build"}
+	m := newModel("t", filepath.Join(t.TempDir(), "x.config"), config.Config{DockerfilePost: body}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
+	m = m.openText(fDockerfilePost)
+	shown := m.ta.Value()
+	mm, _ := m.updateText(key("x"))
+	mm, _ = mm.(model).updateText(tea.KeyMsg{Type: tea.KeyBackspace})
+	m = mm.(model)
+	if m.ta.Value() != shown {
+		t.Fatalf("setup: buffer %q, want it typed back to %q", m.ta.Value(), shown)
+	}
+	if !strings.Contains(m.viewText(), "Esc discards") {
+		t.Fatalf("the screen must say typing replaced the tabs:\n%s", m.viewText())
+	}
+	mm, _ = m.updateText(tea.KeyMsg{Type: tea.KeyCtrlS})
+	if got := mm.(model).assemble().DockerfilePost; reflect.DeepEqual(got, body) {
+		t.Fatal("a typed buffer must save what the screen shows, not the hidden original")
 	}
 }

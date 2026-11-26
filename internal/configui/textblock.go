@@ -38,13 +38,21 @@ func (m *model) loadText(v string) {
 	m.ta.SetValue(v)
 	m.ta.CursorEnd()
 	m.textRaw, m.textShown = v, m.ta.Value()
+	m.textEdited = false
 }
 
-// textBuffer is the overlay's text: the exact original while the user has not
-// typed since it was loaded, else what the textarea holds.
+// typed reports whether the buffer is no longer the loaded text: changed by a
+// keystroke since loading (sticky, so typing it back does not revive the
+// hidden original), or differing from it however it got there.
+func (m model) typed() bool {
+	return m.textEdited || m.ta.Value() != m.textShown
+}
+
+// textBuffer is the overlay's text: the exact original until typed, else what
+// the textarea holds.
 func (m model) textBuffer() string {
-	if v := m.ta.Value(); v != m.textShown {
-		return v
+	if m.typed() {
+		return m.ta.Value()
 	}
 	return m.textRaw
 }
@@ -94,7 +102,7 @@ func (m model) updateText(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		// overlay, still unaccepted: ^s saves it and esc discards it, as for
 		// typing. The .Dockerfile suffix is what editors key syntax on.
 		if !textHasEditor(m.textField) {
-			return m, nil
+			break // the textarea's own ^e: end of line
 		}
 		f, err := hostopen.PlainCreateTemp("", "byre-*.Dockerfile", hostopen.ProcessTemp)
 		if err != nil {
@@ -116,8 +124,12 @@ func (m model) updateText(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.prosePath = f.Name()
 		return m, openEditor(m.prosePath, m.editorRoots)
 	}
+	before := m.ta.Value()
 	var cmd tea.Cmd
 	m.ta, cmd = m.ta.Update(msg)
+	if m.ta.Value() != before {
+		m.textEdited = true
+	}
 	return m, cmd
 }
 
@@ -161,12 +173,17 @@ func (m model) viewText() string {
 	if m.textErr != "" {
 		errLine = m.errLine(m.textErr) + "\n\n"
 	} else if m.textRaw != m.textShown {
-		// The screen cannot hold what the text has; say where it survives.
+		// The screen cannot hold what the text has; say where it survives,
+		// or, once typing has replaced it, how to get it back.
 		note := "This text has tabs or control characters the screen shows as spaces or drops. They are kept until you type here"
 		if textHasEditor(m.textField) {
 			note += "; ^e edits them intact"
 		}
-		errLine = warnStyle.Render(strings.Join(wrapLine(note+".", max(m.width, 40)), "\n")) + "\n\n"
+		note += "."
+		if m.typed() {
+			note = "Typing here replaced this text's tabs and control characters with what the screen shows. Esc discards your changes and keeps them."
+		}
+		errLine = warnStyle.Render(strings.Join(wrapLine(note, max(m.width, 40)), "\n")) + "\n\n"
 	}
 	return fmt.Sprintf("%s\n%s\n\n%s\n\n%s%s\n",
 		title,
