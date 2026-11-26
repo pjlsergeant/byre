@@ -245,6 +245,9 @@ func TestOverlongBlockIsNotTruncatedByTyping(t *testing.T) {
 	if !m.textClipped() {
 		t.Skip("the textarea now holds this many lines; the guard is moot")
 	}
+	if v := m.viewText(); !strings.Contains(v, "longer than this screen") || strings.Contains(v, "tabs or control") {
+		t.Fatalf("the screen must say the block is clipped, before any key:\n%s", v)
+	}
 	mm, _ := m.updateText(key("x"))
 	m = mm.(model)
 	if !strings.Contains(m.textErr, "^e") {

@@ -47,6 +47,15 @@ func (m model) textClipped() bool {
 	return strings.Count(m.textShown, "\n") < strings.Count(m.textRaw, "\n")
 }
 
+// clippedNote says why a clipped block cannot be typed into, and where it can
+// be edited whole.
+func (m model) clippedNote() string {
+	if textHasEditor(m.textField) {
+		return "This text is longer than this screen can hold, so typing here is off. ^e edits it in $EDITOR; esc goes back."
+	}
+	return "This text is longer than this screen can hold, so typing here is off; edit it in the config file (^e on the form). esc goes back."
+}
+
 // typed reports whether the buffer is no longer the loaded text: changed by a
 // keystroke since loading (sticky, so typing it back does not revive the
 // hidden original), or differing from it however it got there.
@@ -133,10 +142,7 @@ func (m model) updateText(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.textClipped() {
 		// The widget holds only the first lines; typing would save that
 		// prefix and drop the rest.
-		m.textErr = "This text is longer than this screen can hold. ^e edits it in $EDITOR; esc goes back."
-		if !textHasEditor(m.textField) {
-			m.textErr = "This text is longer than this screen can hold; edit it in the config file (^e on the form). esc goes back."
-		}
+		m.textErr = m.clippedNote()
 		return m, nil
 	}
 	before := m.ta.Value()
@@ -187,6 +193,8 @@ func (m model) viewText() string {
 	errLine := ""
 	if m.textErr != "" {
 		errLine = m.errLine(m.textErr) + "\n\n"
+	} else if m.textClipped() {
+		errLine = warnStyle.Render(strings.Join(wrapLine(m.clippedNote(), max(m.width, 40)), "\n")) + "\n\n"
 	} else if m.textRaw != m.textShown {
 		// The screen cannot hold what the text has; say where it survives,
 		// or, once typing has replaced it, how to get it back.
