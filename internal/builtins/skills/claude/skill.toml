@@ -65,6 +65,9 @@ env = { CLAUDE_CONFIG_DIR = "/home/dev/.claude", DEVCONTAINER = "true", COLORTER
 # and console.anthropic.com (login flows).
 egress = ["api.anthropic.com", "console.anthropic.com", "claude.ai", "statsig.anthropic.com"]
 
+[context]
+file = "context.md"
+
 [agent]
 # --mcp-config injects byre's declared [[mcp]] set (baked at /etc/byre/mcp.json,
 # present in every image — empty set included, so the flag is safe

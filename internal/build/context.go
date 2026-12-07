@@ -305,8 +305,8 @@ func AssembleWarn(paths project.Paths, cfg config.Merged, res skills.Resolved, w
 	if err := ctxRoot.WriteFile(gen.MCPConfigName, config.MCPConfigJSON(skills.MCPList(mcps)), 0o644); err != nil {
 		return "", err
 	}
-	// The chassis speaks first: mechanism facts every box carries (today, the
-	// deliver inbox), then what the config provisioned, then the skills'
+	// The chassis speaks first: mechanism facts every box carries (the
+	// deliver inbox, where MCP servers come from), then what the config provisioned, then the skills'
 	// opinions in enable order. Chassis text is a mechanism description like
 	// /workspace — not a skill's opinion — so it rides every box, not a skill
 	// toggle (ADR 0021).
@@ -367,7 +367,8 @@ func AssembleWarn(paths project.Paths, cfg config.Merged, res skills.Resolved, w
 // chassisContext is the byre-mechanism paragraph every box's agent context
 // carries — facts about the box itself, not workflow opinions (those belong
 // to skills). One sentence per mechanism; keep it lean.
-const chassisContext = "Files the user delivers from the host land in /inbox, owned by you. The inbox is ephemeral (it dies with the container) — treat it as a hand-off point, not storage."
+const chassisContext = "Files the user delivers from the host land in /inbox, owned by you. The inbox is ephemeral (it dies with the container) — treat it as a hand-off point, not storage.\n\n" +
+	"MCP servers that byre manages are declared in its config on the host. To add one, ask the user to run `byre mcp add` there (or use the MCP servers row in `byre config`) and restart the session; whether byre can hand them to your agent depends on the agent's skill, and `byre status` on the host says if they were delivered. A server added with your CLI's own MCP commands is invisible to byre, which can't list or remove it."
 
 // provisionedContext tells the agent what the CONFIG put in the box. Skills
 // document their own tools via [context]; a plain `apt` entry

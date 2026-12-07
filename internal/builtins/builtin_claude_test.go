@@ -443,3 +443,19 @@ func TestClaudeOnboardingHookSeedsOnEnvCredential(t *testing.T) {
 		run(t, cfg, append([]string{"ANTHROPIC_API_KEY=x"}, env...)...)
 	})
 }
+
+// The claude skill's context steers in-box MCP requests away from
+// `claude mcp add` (byre can't see what it writes) and carries the
+// fact that its own MCP state still joins the injected set.
+func TestClaudeContextCarriesMCPGuidance(t *testing.T) {
+	_, cat := testCat(t)
+	res, err := skills.Resolve(config.Config{Agent: "claude"}, cat)
+	if err != nil {
+		t.Fatalf("claude failed to resolve: %v", err)
+	}
+	for _, want := range []string{"claude mcp add", "--mcp-config"} {
+		if !strings.Contains(res.Context(), want) {
+			t.Errorf("claude context missing %q", want)
+		}
+	}
+}
