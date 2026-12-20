@@ -105,6 +105,16 @@ the rationale lives.
   agent, without copying the private key into byre custody. Specify selection,
   missing-agent/key behavior, rotation, and passphrase coexistence. ADR 0057.
 
+- [ ] (M) **A symlinked `default.config` or layer file stops being a symlink on
+  the first byre save** (found 2026-12-20, plan review for global
+  credentials): reads follow the symlink on purpose ("a dotfiles symlink is
+  the user's own arrangement", `TestLoadFollowsSymlinkedDefaultConfig`), but
+  every save publishes by rename, which replaces the link with a plain file
+  and leaves the dotfiles copy stale, with no message. Read from the code,
+  not run. Decide how byre treats symlinked host-owned config files in
+  general (write through, refuse, or say so at save), then do it for every
+  writer. Left alone by the global-credentials work on purpose.
+
 - [ ] (S) **Exclusive volume vs a sibling launched BEFORE the declaration**
   (field QA 2026-08-14, reproduced 2026-09-05): QA-PLAYBOOK worktrees 5a
   says main develop must REFUSE while a live worktree box exists after an
