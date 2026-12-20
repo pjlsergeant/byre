@@ -606,7 +606,7 @@ func (m model) startItem(idx int) model {
 				// unset, not set: set cannot touch the reserved `manifest`
 				// key at all, and for a damaged payload the problem is not
 				// the value — removal is the one repair both cases share.
-				m.status = key + " is a credential — remove it with `" + config.CredentialCommand(m.credentialFile(), "unset "+key) + "` and set it again (this screen would write over the ciphertext)"
+				m.status = key + " is a credential — remove it with `" + config.CredentialRepair(m.credentialFile(), "unset "+key) + "` and set it again (this screen would write over the ciphertext)"
 				return m
 			}
 		}

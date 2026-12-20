@@ -96,7 +96,7 @@ func DockerRun(s Streams, projectDir string) error {
 	// credErr check is unconditional — even --credentials=skip does not get
 	// past it), so this refuses too, before any runnable line reaches stdout.
 	if rv.credErr != nil {
-		return fmt.Errorf("credentials: %w — byre prints no run command for this project: the rows are declared, so the command would carry no credential gate and the box would run without the values its config names. Fix the row, or take it out with `byre credentials unset`, then re-run. `byre develop` refuses this config for the same reason", rv.credErr)
+		return fmt.Errorf("credentials: %w — byre prints no run command for this project: the rows are declared, so the command would carry no credential gate and the box would run without the values its config names. Fix or remove the row in the file the error names, then re-run. `byre develop` refuses this config for the same reason", rv.credErr)
 	}
 	roots := boxWritableRoots(paths)
 	engine, ident := resolveEngineIdentity(rv.cfg.Config, roots)

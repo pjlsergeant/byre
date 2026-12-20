@@ -543,11 +543,15 @@ func TestEncryptedRowsReservedKeyRemedyNamesTheFile(t *testing.T) {
 		{"default", "byre credentials unset SECONDS --global"},
 		{"layer:acme", "byre credentials unset SECONDS --layer acme"},
 		{"project", "byre credentials unset SECONDS,"},
+		{"template:go", TemplateCredentialRepair},
 	} {
 		f := CascadeFile{Label: tc.label, Path: "/x/" + tc.label, Cfg: Config{EnvFromHost: map[string]string{"SECONDS": row}}}
 		_, err := EncryptedRows([]CascadeFile{f})
 		if err == nil || !strings.Contains(err.Error(), "bash owns this name") || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: reserved-key refusal = %v, want the remedy %q", tc.label, err, tc.want)
+		}
+		if strings.HasPrefix(tc.label, "template:") && (err == nil || strings.Contains(err.Error(), "byre credentials unset") || !strings.Contains(err.Error(), f.Path)) {
+			t.Errorf("%s: a template row's remedy must name its file and no credentials verb: %v", tc.label, err)
 		}
 	}
 }

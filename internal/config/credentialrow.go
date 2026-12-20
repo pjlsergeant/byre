@@ -87,7 +87,7 @@ func ValidateCredentialKey(file, key string) error {
 // CredentialUnsetRemedy is the remedy a refused key carries when a credential
 // row already sits under it, in the file labelled file.
 func CredentialUnsetRemedy(file, key string) string {
-	return fmt.Sprintf("rename the row (%s, then set it under another key)", CredentialCommand(file, "unset "+key))
+	return fmt.Sprintf("rename the row (%s, then set it under another key)", CredentialRepair(file, "unset "+key))
 }
 
 // ValidateCredentialSetKey is ValidateCredentialKey for a set: overRow says a
@@ -100,25 +100,33 @@ func ValidateCredentialSetKey(file, key string, overRow bool) error {
 	return credentialKeyRefusal(key, NewCredentialKeyRemedy)
 }
 
-// CredentialCommand spells the `byre credentials` command a repair message
-// names for a row in the cascade file labelled file (CascadeFile.Label):
-// "byre credentials " + args, plus the flag that targets that file --
-// --global for the global config, --layer <name> for a layer, nothing for the
-// project config. An unqualified verb acts on the project config, so naming
-// it for a row in another file would remove nothing, or set a project-only
-// shadow while the row stays broken everywhere else.
+// CredentialRepair is the repair a message names for a row in the cascade
+// file labelled file (CascadeFile.Label), given the credentials verb that
+// would repair it (args, e.g. "unset KEY"). For a file a credentials verb can
+// write it is that command plus the flag that targets the file -- --global
+// for the global config, --layer <name> for a layer, nothing for the project
+// config. An unqualified verb acts on the project config, so naming it for a
+// row in another file would remove nothing, or set a project-only shadow
+// while the row stays broken everywhere else.
 //
-// A template carries no flag because no credentials verb can write one.
-func CredentialCommand(file, args string) string {
+// No credentials verb writes a template, so for a template row it names no
+// command at all: the repair is a hand edit of the template's file, which
+// every message carrying this names in its attribution.
+func CredentialRepair(file, args string) string {
 	cmd := "byre credentials " + args
 	switch {
 	case file == "default":
 		return cmd + " --global"
 	case strings.HasPrefix(file, "layer:"):
 		return cmd + " --layer " + strings.TrimPrefix(file, "layer:")
+	case strings.HasPrefix(file, "template:"):
+		return TemplateCredentialRepair
 	}
 	return cmd
 }
+
+// TemplateCredentialRepair is CredentialRepair's answer for a template row.
+const TemplateCredentialRepair = "no byre credentials command writes a template — edit by hand the template config file this message names"
 
 // NewCredentialKeyRemedy is the remedy a refused key carries when no
 // credential row sits under it yet.
@@ -214,7 +222,7 @@ func BashOwnedCredentialPattern() string {
 // Table-agnostic on purpose — the CALLER decides which table the schemes are
 // legal in, which is how [env] keeps accepting "encrypted:…" as a literal.
 // file is the cascade label of the file carrying the row, which the
-// reserved-key refusal's remedy names (see CredentialCommand).
+// reserved-key refusal's remedy names (see CredentialRepair).
 func ParseEncryptedRow(file, key, value string) (EncryptedRow, bool, error) {
 	kind, scheme, payload, ok := cutEncryptedScheme(value)
 	if !ok {

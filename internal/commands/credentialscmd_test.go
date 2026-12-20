@@ -842,8 +842,14 @@ func TestDockerRunRefusesUnreadableCredentialRows(t *testing.T) {
 			if err == nil {
 				t.Fatal("a config whose credential rows byre cannot read must refuse, not print an ungated command")
 			}
-			if !strings.Contains(err.Error(), tc.frag) || !strings.Contains(err.Error(), "byre credentials unset") {
-				t.Fatalf("the refusal must name the broken row and the remedy: %v", err)
+			// The remedy is the file the error names, not an unqualified verb
+			// that would act on the project config whichever file holds the
+			// row. A wrapped row error may carry its own file-qualified remedy.
+			if !strings.Contains(err.Error(), tc.frag) || !strings.Contains(err.Error(), p.Dir) || !strings.Contains(err.Error(), "Fix or remove the row") {
+				t.Fatalf("the refusal must name the broken row, its file and the remedy: %v", err)
+			}
+			if strings.Contains(err.Error(), "take it out with `byre credentials unset`") {
+				t.Fatalf("the refusal must not name an unqualified credentials verb: %v", err)
 			}
 			if out.String() != "" || strings.Contains(errBuf.String(), "docker run") {
 				t.Fatalf("no runnable command may escape the refusal:\nout=%q\nerr=%q", out.String(), errBuf.String())

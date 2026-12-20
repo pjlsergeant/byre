@@ -188,7 +188,28 @@ func removeNamedDecl[T any](s Streams, projectDir string, global bool, v declVer
 	if err != nil {
 		return err
 	}
+	if global {
+		// A global config that does not exist declares nothing, and a global
+		// remove writes no closure, so the answer is known without taking the
+		// default lock -- whose file lives in home, so taking it would create
+		// ~/.byre and default.lock for a verb that changes nothing. A writer
+		// creating the file between this probe and the answer is a benign
+		// race: the answer is what the config said when the verb looked.
+		ok, err := hostopen.ExistsNoFollow(layer.path)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return notDeclared(v, name, layer.label)
+		}
+	}
 	return layer.locked(func() error { return removeNamedDeclIn(s, layer, global, v, name) })
+}
+
+// notDeclared is a remove's refusal for a name the layer neither declares
+// nor closes and nothing below it makes effective.
+func notDeclared[T any](v declVerbs[T], name, label string) error {
+	return fmt.Errorf("%s %s: not declared in the %s and not effective from below — nothing to remove", v.kind, name, label)
 }
 
 func removeNamedDeclIn[T any](s Streams, layer declLayer, global bool, v declVerbs[T], name string) error {
@@ -230,7 +251,7 @@ func removeNamedDeclIn[T any](s Streams, layer declLayer, global bool, v declVer
 			fmt.Fprintf(s.Err, "byre: %s %s is already closed in the %s — nothing to do\n", v.kind, name, label)
 			return nil
 		}
-		return fmt.Errorf("%s %s: not declared in the %s and not effective from below — nothing to remove", v.kind, name, label)
+		return notDeclared(v, name, label)
 	}
 	if err := saveDeclLayer(path, follow, cur, prepare); err != nil {
 		return err

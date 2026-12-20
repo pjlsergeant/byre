@@ -48,7 +48,7 @@ type CredentialAdmin interface {
 	Disclosure() string
 	// File is the cascade label of the file this admin writes ("project",
 	// "layer:acme", "default") -- what a repair message passes to
-	// config.CredentialCommand so the verb it names targets this file.
+	// config.CredentialRepair so the verb it names targets this file.
 	File() string
 	// HasIdentity reports whether the file already carries a [credentials]
 	// block. False means the next Set MINTS one and needs a passphrase, and
@@ -164,6 +164,15 @@ func (m model) credentialFile() string {
 	return m.creds.File()
 }
 
+// credentialDisclosure is the write path's disclosure, or nothing when this
+// editor has none.
+func (m model) credentialDisclosure() string {
+	if m.creds == nil {
+		return ""
+	}
+	return m.creds.Disclosure()
+}
+
 // credentialNoAdminNote is the refusal a model without a CredentialAdmin
 // gives a credential row (see canWriteCredentials).
 const credentialNoAdminNote = "this editor has no credential write path"
@@ -181,6 +190,13 @@ func (m model) validateCredentialKey(key string) error {
 // and either write it or open the passphrase modal that must precede the first
 // write to this file. orig is the pre-commit model every refusal returns.
 func (m model) commitCredentialRow(orig model, key string, moving bool) model {
+	// Every caller offers this arm only to an editor with a write path, but
+	// the write below goes through m.creds, so the seam itself refuses
+	// rather than trusting each caller to have checked.
+	if !m.canWriteCredentials() {
+		orig.itemErr = key + " is a credential — " + credentialNoAdminNote
+		return orig
+	}
 	// The key rules ValidateLayer would apply, applied BEFORE the write rather
 	// than after it: the credential path writes on accept, so a save-time
 	// check would find the row already on disk. The reserved-key rule is the
@@ -372,7 +388,7 @@ func (m model) envItemNotes() []string {
 	if m.credMultiline && endsInBareEndLine(m.credDraft) {
 		notes = append(notes, credentialEndNoBreakNote)
 	}
-	if d := m.creds.Disclosure(); d != "" {
+	if d := m.credentialDisclosure(); d != "" {
 		notes = append(notes, "⚠ "+d)
 	}
 	if !m.credMultiline && m.credInputWarning == "" {
@@ -533,7 +549,7 @@ func (m model) viewCredPass() string {
 		// NOT "holds no credentials yet": the screen behind this modal lists
 		// those rows. They are orphans — the identity that opened them is gone
 		// — and the passphrase being chosen here does not bring them back.
-		for _, l := range wrapLine("⚠ "+credentials.OrphanRowsWarning(n, config.CredentialCommand(m.credentialFile(), "unset KEY")), m.width) {
+		for _, l := range wrapLine("⚠ "+credentials.OrphanRowsWarning(n, config.CredentialRepair(m.credentialFile(), "unset KEY")), m.width) {
 			b.WriteString(warnStyle.Render(l) + "\n")
 		}
 		b.WriteString("\n")
@@ -545,7 +561,7 @@ func (m model) viewCredPass() string {
 		"one launches.\n\n" +
 		"There is no recovery: a forgotten passphrase means unsetting each row\n" +
 		"and setting its value again.\n\n")
-	if d := m.creds.Disclosure(); d != "" {
+	if d := m.credentialDisclosure(); d != "" {
 		b.WriteString(warnStyle.Render("⚠ "+d) + "\n\n")
 	}
 	labels := [2]string{"New passphrase", "Confirm"}
@@ -681,7 +697,7 @@ func (m model) viewCredRekey() string {
 		"stops working.\n\n" +
 		"There is no recovery: a forgotten passphrase means unsetting each row\n" +
 		"and setting its value again.\n\n")
-	if d := m.creds.Disclosure(); d != "" {
+	if d := m.credentialDisclosure(); d != "" {
 		b.WriteString(warnStyle.Render("⚠ "+d) + "\n\n")
 	}
 	labels := [3]string{"Current passphrase", "New passphrase", "Confirm"}

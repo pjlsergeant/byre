@@ -64,7 +64,7 @@ type credTarget struct {
 	follow bool   // the target's trust class (see configui.Save)
 	label  string // "project config", "layer acme", "global config"
 	// file is the cascade label of the same file ("project", "layer:acme",
-	// "default"), which config.CredentialCommand turns into the flag a repair
+	// "default"), which config.CredentialRepair turns into the flag a repair
 	// message names.
 	file     string
 	lockFile string
@@ -87,8 +87,13 @@ type credTarget struct {
 //
 // --global resolves no project: the global config belongs to none, so the
 // verb works from any directory and enrolls nothing for the one it runs in.
-// The cobra edge refuses --global with --layer before this is reached.
+// --global with --layer names two files. The cobra edge refuses that as
+// usage before this is reached; the refusal here keeps any other caller from
+// getting the global file for a request that also named a layer.
 func credentialTarget(projectDir string, global bool, layer string) (credTarget, error) {
+	if global && layer != "" {
+		return credTarget{}, fmt.Errorf("--global and --layer %s are different files; pick one", layer)
+	}
 	if global {
 		home, err := project.Home()
 		if err != nil {
@@ -558,7 +563,7 @@ func CredentialsSet(s Streams, projectDir, key string, fileKind, global bool, la
 		// but the passphrase about to be chosen does not open them, and a
 		// prompt that said only "holds no credentials yet" would be false.
 		if n := orphanCredentialRows(f.cfg.EnvFromHost); n > 0 {
-			fmt.Fprintf(s.Err, "byre: %s\n", credentials.OrphanRowsWarning(n, config.CredentialCommand(t.file, "unset KEY")))
+			fmt.Fprintf(s.Err, "byre: %s\n", credentials.OrphanRowsWarning(n, config.CredentialRepair(t.file, "unset KEY")))
 		}
 		wrapped, recipient, err := mintCredentialIdentity(s, t)
 		if err != nil {
@@ -573,7 +578,7 @@ func CredentialsSet(s Streams, projectDir, key string, fileKind, global bool, la
 		return err
 	}
 	if len(value) == 0 {
-		return errors.New("refusing to store an empty value (byre credentials unset removes a row)")
+		return fmt.Errorf("refusing to store an empty value (%s removes a row)", config.CredentialRepair(t.file, "unset "+key))
 	}
 	if _, _, err := writeCredentialRow(s, t, f, key, kind, value, block, newIdentity, credRowRemovals{}); err != nil {
 		return err

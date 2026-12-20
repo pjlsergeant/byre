@@ -54,7 +54,7 @@ const EmptyPassphraseWorthless = "an empty passphrase would leave the at-rest en
 // passphrase being chosen does not open them, and what does repair them.
 //
 // unset is the command that removes one of those rows from THIS file, as
-// config.CredentialCommand spells it ("byre credentials unset KEY", plus
+// config.CredentialRepair spells it ("byre credentials unset KEY", plus
 // --global or --layer <name> for a file that is not the project config).
 func OrphanRowsWarning(n int, unset string) string {
 	rows, them, each := "rows", "them", "each row"

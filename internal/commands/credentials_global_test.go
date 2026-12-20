@@ -190,6 +190,27 @@ func TestCredentialRepairMessagesNameTheContributingFile(t *testing.T) {
 	}
 }
 
+// No credentials verb writes a template, so a template row's repair names no
+// verb: it names the template's file (in the attribution) and says why.
+func TestCredentialRepairMessagesForATemplateRowNameNoVerb(t *testing.T) {
+	g := credGroup(t, "template:go", "pw", map[string]string{"STRIPE_KEY": "v"})
+	lost := refuseAfterAttempts(g).Error()
+	g.HasBlock, g.Block = false, config.CredentialsBlock{}
+	var errBuf bytes.Buffer
+	_, err := unlockCredentials(ttyStreams(&errBuf), CredentialAsk, []config.CredentialFile{g})
+	if err == nil {
+		t.Fatal("a row with no block must stop")
+	}
+	for name, msg := range map[string]string{"lost passphrase": lost, "missing identity": err.Error()} {
+		if !strings.Contains(msg, g.Path) || !strings.Contains(msg, config.TemplateCredentialRepair) {
+			t.Errorf("%s: must name the template file and the hand-edit repair: %s", name, msg)
+		}
+		if strings.Contains(msg, "byre credentials set") || strings.Contains(msg, "byre credentials unset") {
+			t.Errorf("%s: names a credentials verb for a template row: %s", name, msg)
+		}
+	}
+}
+
 // A planted credential row on a bash-owned key in the global config: the set
 // refusal's unset remedy targets the global config.
 func TestCredentialsSetGlobalBashOwnedKeyNamesGlobalUnset(t *testing.T) {
@@ -222,5 +243,18 @@ func TestCredentialsSetGlobalOrphanWarningNamesGlobalUnset(t *testing.T) {
 	}
 	if !strings.Contains(errBuf.String(), credentials.OrphanRowsWarning(1, "byre credentials unset KEY --global")) {
 		t.Fatalf("the orphan warning must name the global unset: %s", errBuf.String())
+	}
+}
+
+// --global with --layer names two files; the seam refuses rather than
+// picking one, and nothing is created for either.
+func TestCredentialTargetRefusesGlobalWithLayer(t *testing.T) {
+	_, proj := testPaths(t)
+	_, err := credentialTarget(proj, true, "acme")
+	if err == nil || !strings.Contains(err.Error(), "--global and --layer acme are different files") {
+		t.Fatalf("credentialTarget(global, layer) = %v, want the both-set refusal", err)
+	}
+	if _, err := os.Stat(globalConfigPath(t)); err == nil {
+		t.Fatal("a refused target must not create the global config")
 	}
 }

@@ -350,6 +350,21 @@ func TestMCPAddGlobalCreatesHomeOnFreshMachine(t *testing.T) {
 	}
 }
 
+// A global remove on a machine with no ~/.byre has nothing to remove and
+// creates nothing: not home, not the default lock.
+func TestMCPRemoveGlobalOnFreshMachineCreatesNothing(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "fresh-byre-home")
+	t.Setenv("BYRE_HOME", home)
+	s, _, _ := testStreams("", false)
+	err := MCPRemove(s, t.TempDir(), true, "srv")
+	if err == nil || !strings.Contains(err.Error(), "not declared in the global config") {
+		t.Fatalf("MCPRemove = %v, want the nothing-to-remove refusal", err)
+	}
+	if _, err := os.Lstat(home); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("a no-op global remove created %s (%v)", home, err)
+	}
+}
+
 // The teardown gate's full truth table: only record-absent AND dir-absent is
 // "never developed". A recordless dir is residue teardown should clean (the
 // half-enrollment shape), and a collision refuses.

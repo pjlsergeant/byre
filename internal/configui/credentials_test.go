@@ -1473,3 +1473,13 @@ func TestGlobalEditorOffersCredentialsAndDisclosesTheirReach(t *testing.T) {
 		t.Fatal("the --global editor with an identity hid the rekey surface")
 	}
 }
+
+// The commit seam refuses for an editor with no credential write path
+// instead of dereferencing the missing admin.
+func TestCommitCredentialRowRefusesWithoutAnAdmin(t *testing.T) {
+	m := hostEnvModel(t, nil)
+	got := m.commitCredentialRow(m, "STRIPE_KEY", false)
+	if !strings.Contains(got.itemErr, credentialNoAdminNote) {
+		t.Fatalf("itemErr = %q, want the no-write-path refusal", got.itemErr)
+	}
+}
