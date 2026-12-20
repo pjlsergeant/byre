@@ -37,7 +37,7 @@ func TestMultiClaimPickerShowsAll(t *testing.T) {
 
 func TestSharedAuthTableShapeRoundTrip(t *testing.T) {
 	home := t.TempDir()
-	if err := SaveSharedAuthDefaultPick(home, "claude", "claude-shared-auth", true); err != nil {
+	if err := SaveSharedAuthDefaultPick(home, "claude", "claude-shared-auth", true, unlocked); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.ParseFile(home+"/default.config", true)
@@ -48,7 +48,7 @@ func TestSharedAuthTableShapeRoundTrip(t *testing.T) {
 		t.Fatalf("pick = %+v", cfg.StoredSharedAuth())
 	}
 	// Decline + save removes the entry.
-	if err := SaveSharedAuthDefaultPick(home, "claude", "", false); err != nil {
+	if err := SaveSharedAuthDefaultPick(home, "claude", "", false, unlocked); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err = config.ParseFile(home+"/default.config", true)

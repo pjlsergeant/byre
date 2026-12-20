@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/pjlsergeant/byre/internal/config"
 	"github.com/pjlsergeant/byre/internal/lock"
 	"github.com/pjlsergeant/byre/internal/project"
 )
@@ -49,13 +50,39 @@ func (projectClearedError) Error() string {
 // has to wait. Without the message, a second byre invocation just hangs
 // silently while another setup's build/seed finishes.
 func acquireNoisy(w io.Writer, path string) (*lock.Lock, error) {
+	return acquireNoting(w, path, setupWaitNote)
+}
+
+// The waiting notes name what the lock guards. The setup lock belongs to one
+// project; the default lock to a file every project on the machine shares,
+// so its holder can be a byre command run from anywhere.
+const (
+	setupWaitNote   = "byre: waiting for another byre setup on this project to finish…"
+	defaultWaitNote = "byre: waiting for another byre command writing the global config to finish…"
+)
+
+// acquireNoting is acquireNoisy with the waiting note chosen by the caller.
+func acquireNoting(w io.Writer, path, note string) (*lock.Lock, error) {
 	if l, ok, err := lock.TryAcquire(path); err != nil {
 		return nil, err
 	} else if ok {
 		return l, nil
 	}
-	fmt.Fprintln(w, "byre: waiting for another byre setup on this project to finish…")
+	fmt.Fprintln(w, note)
 	return lock.Acquire(path)
+}
+
+// withDefaultLock runs fn while holding the global config's lock
+// (config.DefaultLockPath), surfacing both fn's error and any unlock error.
+// home must already exist: the lock file is created in it. A caller holding
+// a project setup lock may take this one inside it; nothing holding this one
+// takes another (the order is stated at config.DefaultLockPath).
+func withDefaultLock(w io.Writer, home string, fn func() error) error {
+	lk, err := acquireNoting(w, config.DefaultLockPath(home), defaultWaitNote)
+	if err != nil {
+		return err
+	}
+	return errors.Join(fn(), lk.Release())
 }
 
 // setupLocked runs fn while holding the per-project setup lock and hands its

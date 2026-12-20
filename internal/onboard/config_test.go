@@ -41,7 +41,7 @@ func parsedDefault(t *testing.T, home string) config.Config {
 // true to write and the offer re-asks.
 func TestSaveSharedAuthDefaultYesCreatesFileAndPick(t *testing.T) {
 	home := t.TempDir()
-	if err := SaveSharedAuthDefaultPick(home, "claude", "claude-shared-auth", true); err != nil {
+	if err := SaveSharedAuthDefaultPick(home, "claude", "claude-shared-auth", true, unlocked); err != nil {
 		t.Fatal(err)
 	}
 	got := parsedDefault(t, home).StoredSharedAuth()
@@ -55,7 +55,7 @@ func TestSaveSharedAuthDefaultYesCreatesFileAndPick(t *testing.T) {
 
 func TestSaveSharedAuthDefaultYesWithoutCompanionRecordsNothing(t *testing.T) {
 	home := t.TempDir()
-	if err := SaveSharedAuthDefaultPick(home, "claude", "", true); err != nil {
+	if err := SaveSharedAuthDefaultPick(home, "claude", "", true, unlocked); err != nil {
 		t.Fatal(err)
 	}
 	// Nothing to record means nothing to write: no default.config appears.
@@ -73,7 +73,7 @@ func TestSaveSharedAuthDefaultYesWithoutCompanionRecordsNothing(t *testing.T) {
 // verify rejects the edit and onboarding aborts before writing byre.config.
 func TestSaveSharedAuthDefaultPickQualifiedAgent(t *testing.T) {
 	home := t.TempDir()
-	if err := SaveSharedAuthDefaultPick(home, "acme/agent", "acme/agent-shared-auth", true); err != nil {
+	if err := SaveSharedAuthDefaultPick(home, "acme/agent", "acme/agent-shared-auth", true, unlocked); err != nil {
 		t.Fatal(err)
 	}
 	got := parsedDefault(t, home).StoredSharedAuth()
@@ -90,7 +90,7 @@ func TestSaveSharedAuthDefaultPickQualifiedAgent(t *testing.T) {
 func TestSaveSharedAuthDefaultNeverTouchesSkills(t *testing.T) {
 	home := t.TempDir()
 	writeDefault(t, home, "# my comment\nbase = \"debian:bookworm\"\nskills = [\"devloop\"] # keep\n\n[env]\nK = \"v\"\n")
-	if err := SaveSharedAuthDefaultPick(home, "claude", "claude-shared-auth", true); err != nil {
+	if err := SaveSharedAuthDefaultPick(home, "claude", "claude-shared-auth", true, unlocked); err != nil {
 		t.Fatal(err)
 	}
 	got := readDefault(t, home)
@@ -116,13 +116,13 @@ func TestSaveSharedAuthDefaultNoRemovesAndIdempotent(t *testing.T) {
 	home := t.TempDir()
 	writeDefault(t, home,
 		"[defaults]\nshared_auth = { \"claude\" = \"c\", \"codex\" = \"x\" }\n")
-	if err := SaveSharedAuthDefaultPick(home, "claude", "", false); err != nil {
+	if err := SaveSharedAuthDefaultPick(home, "claude", "", false, unlocked); err != nil {
 		t.Fatal(err)
 	}
 	if got := parsedDefault(t, home).StoredSharedAuth(); !got.HasYes("codex") || got.HasYes("claude") {
 		t.Fatalf("shared_auth = %+v", got)
 	}
-	if err := SaveSharedAuthDefaultPick(home, "codex", "", false); err != nil {
+	if err := SaveSharedAuthDefaultPick(home, "codex", "", false, unlocked); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(readDefault(t, home), "shared_auth") {
@@ -130,7 +130,7 @@ func TestSaveSharedAuthDefaultNoRemovesAndIdempotent(t *testing.T) {
 	}
 
 	before := readDefault(t, home)
-	if err := SaveSharedAuthDefaultPick(home, "claude", "", false); err != nil {
+	if err := SaveSharedAuthDefaultPick(home, "claude", "", false, unlocked); err != nil {
 		t.Fatal(err)
 	}
 	if got := readDefault(t, home); got != before {
@@ -148,7 +148,7 @@ func TestSaveDefaultCleansLegacySharedAuthState(t *testing.T) {
 	home := t.TempDir()
 	writeDefault(t, home,
 		"base = \"node:22\"\n[shared_auth]\nclaude = \"claude-shared-auth\"\ncodex = \"\"\n")
-	if err := SaveDefault(home, "go", "claude"); err != nil {
+	if err := SaveDefault(home, "go", "claude", unlocked); err != nil {
 		t.Fatal(err)
 	}
 	got := readDefault(t, home)
@@ -176,7 +176,7 @@ func TestSaveDefaultCleansLegacySharedAuthState(t *testing.T) {
 	home2 := t.TempDir()
 	writeDefault(t, home2,
 		"[defaults]\nshared_auth = { \"claude\" = \"claude-shared-auth\" } # my note\n")
-	if err := SaveDefault(home2, "go", "claude"); err != nil {
+	if err := SaveDefault(home2, "go", "claude", unlocked); err != nil {
 		t.Fatal(err)
 	}
 	if got := readDefault(t, home2); !strings.Contains(got, "# my note") {
@@ -190,7 +190,7 @@ func TestSaveDefaultCleansLegacySharedAuthState(t *testing.T) {
 func TestSaveSharedAuthDefaultDropsLegacyYesEntriesOnAnySave(t *testing.T) {
 	home := t.TempDir()
 	writeDefault(t, home, "[defaults]\nshared_auth = [\"claude\", \"codex\"]\n")
-	if err := SaveSharedAuthDefaultPick(home, "grok", "", false); err != nil {
+	if err := SaveSharedAuthDefaultPick(home, "grok", "", false, unlocked); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(readDefault(t, home), "shared_auth") {
@@ -209,7 +209,7 @@ func TestSaveSharedAuthDefaultDropsLegacyYesEntriesOnAnySave(t *testing.T) {
 func TestSaveSharedAuthDefaultRefusesUnparsableFile(t *testing.T) {
 	home := t.TempDir()
 	writeDefault(t, home, "skills = [\"unclosed\n")
-	err := SaveSharedAuthDefaultPick(home, "claude", "", true)
+	err := SaveSharedAuthDefaultPick(home, "claude", "", true, unlocked)
 	if err == nil {
 		t.Fatal("an unparsable default.config must be refused, not guessed at")
 	}
@@ -237,7 +237,7 @@ func TestSaveSharedAuthDefaultRefusesUnparsableFile(t *testing.T) {
 func TestSaveSharedAuthDefaultHandlesMultilineList(t *testing.T) {
 	home := t.TempDir()
 	writeDefault(t, home, "# keep me\nbase = \"node:22\"\n\nshared_auth = [\n  \"codex\",\n]\n")
-	if err := SaveSharedAuthDefaultPick(home, "claude", "claude-shared-auth", true); err != nil {
+	if err := SaveSharedAuthDefaultPick(home, "claude", "claude-shared-auth", true, unlocked); err != nil {
 		t.Fatal(err)
 	}
 	got := readDefault(t, home)
@@ -276,7 +276,7 @@ func TestSaveSharedAuthDefaultCleansLegacySpellingOnAnUnchangedAnswer(t *testing
 	home := t.TempDir()
 	writeDefault(t, home, "base = \"node:22\"\nshared_auth = [\"claude\"]\n")
 	// Same answer that is already stored: yes for claude, no companion.
-	if err := SaveSharedAuthDefaultPick(home, "claude", "", true); err != nil {
+	if err := SaveSharedAuthDefaultPick(home, "claude", "", true, unlocked); err != nil {
 		t.Fatal(err)
 	}
 	got := readDefault(t, home)
@@ -295,7 +295,7 @@ func TestSaveSharedAuthDefaultCleansLegacySpellingOnAnUnchangedAnswer(t *testing
 	}
 	// Cleaned once, the next identical answer writes nothing.
 	before := readDefault(t, home)
-	if err := SaveSharedAuthDefaultPick(home, "claude", "", true); err != nil {
+	if err := SaveSharedAuthDefaultPick(home, "claude", "", true, unlocked); err != nil {
 		t.Fatal(err)
 	}
 	if after := readDefault(t, home); after != before {
@@ -350,7 +350,7 @@ func TestSharedAuthAlreadyOn(t *testing.T) {
 func TestSaveDefaultRefusesUnparsableFileWithPosition(t *testing.T) {
 	home := t.TempDir()
 	writeDefault(t, home, "template = \"go\"\nagent = \"unclosed\n")
-	err := SaveDefault(home, "go", "claude")
+	err := SaveDefault(home, "go", "claude", unlocked)
 	if err == nil {
 		t.Fatal("an unparsable default.config must be refused, not guessed at")
 	}

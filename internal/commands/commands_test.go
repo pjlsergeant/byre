@@ -333,7 +333,8 @@ func TestResetForgetNeverEnrolledLeaveNoStore(t *testing.T) {
 }
 
 // A fresh machine's first --global verb must be able to create ~/.byre when
-// its write lands: AtomicWrite does not create directories.
+// its write lands: AtomicWrite does not create directories, and the default
+// lock's file is created in ~/.byre, so home is created before the lock.
 func TestMCPAddGlobalCreatesHomeOnFreshMachine(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "fresh-byre-home")
 	t.Setenv("BYRE_HOME", home)
@@ -343,6 +344,9 @@ func TestMCPAddGlobalCreatesHomeOnFreshMachine(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(home, "default.config")); err != nil {
 		t.Fatalf("global default.config not written on a fresh machine: %v", err)
+	}
+	if _, err := os.Stat(config.DefaultLockPath(home)); err != nil {
+		t.Fatalf("the fresh machine's write must have taken the default lock: %v", err)
 	}
 }
 

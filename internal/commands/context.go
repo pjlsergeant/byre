@@ -82,11 +82,13 @@ func ContextAdd(s Streams, projectDir string, global bool, name, text, file stri
 		return fmt.Errorf("context add: --text and --file are exclusive (a snippet is inline or a file, not both)")
 	}
 	if file == "" && text == "" {
-		path, _, follow, _, err := declLayerPath(projectDir, global)
+		// An unlocked read: it only seeds the $EDITOR draft, which must not
+		// run under a lock. addNamedDecl re-reads the file under the lock.
+		layer, err := declLayerPath(s, projectDir, global)
 		if err != nil {
 			return err
 		}
-		cur, err := config.ParseFile(path, follow)
+		cur, err := config.ParseFile(layer.path, layer.follow)
 		if err != nil {
 			return err
 		}

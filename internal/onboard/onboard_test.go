@@ -294,7 +294,7 @@ func TestSaveDefaultPreservesOtherKeys(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "default.config"), []byte("base = \"debian:bookworm\"\nagent = \"claude\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveDefault(home, "go", "codex"); err != nil {
+	if err := SaveDefault(home, "go", "codex", unlocked); err != nil {
 		t.Fatal(err)
 	}
 	tmpl, agent := Favourites(home)
@@ -314,7 +314,7 @@ func TestScalarEditingIsTopLevelOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "default.config"), []byte(orig), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveDefault(home, "", "codex"); err != nil {
+	if err := SaveDefault(home, "", "codex", unlocked); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(home, "default.config"))
@@ -342,7 +342,7 @@ func TestFavouritesReadsLiteralStrings(t *testing.T) {
 
 func TestSaveDefaultCreatesWhenAbsent(t *testing.T) {
 	home := t.TempDir()
-	if err := SaveDefault(home, "node", "claude"); err != nil {
+	if err := SaveDefault(home, "node", "claude", unlocked); err != nil {
 		t.Fatal(err)
 	}
 	tmpl, agent := Favourites(home)
@@ -356,7 +356,7 @@ func TestSaveDefaultRemovesOnEmpty(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "default.config"), []byte("template = \"go\"\nagent = \"claude\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveDefault(home, "", "claude"); err != nil { // none template
+	if err := SaveDefault(home, "", "claude", unlocked); err != nil { // none template
 		t.Fatal(err)
 	}
 	if tmpl, _ := Favourites(home); tmpl != "" {

@@ -59,13 +59,22 @@ func WriteProjectConfig(destPath, template, agent string, skills []string) error
 // (creating it if absent), preserving any other content -- the picker never
 // chose to edit the whole file, so it edits exactly two keys (tomldoc's
 // style-preserving contract, ADR 0044). An empty value removes its scalar.
-func SaveDefault(home, template, agent string) error {
+//
+// guard runs the read-modify-write under the global config's lock
+// (config.DefaultLockPath); it is called after home exists, because the lock
+// file lives in home. The caller owns the lock so the waiting note and the
+// lock order stay with the one helper every writer of the file uses.
+func SaveDefault(home, template, agent string, guard func(func() error) error) error {
 	// default.config lives directly in home, which is not a project store —
 	// creating it carries no enrollment semantics (AtomicWrite itself never
 	// creates directories).
 	if err := hostopen.PlainMkdirAll(home, 0o755, hostopen.StoreOwned); err != nil {
 		return err
 	}
+	return guard(func() error { return saveDefault(home, template, agent) })
+}
+
+func saveDefault(home, template, agent string) error {
 	path := filepath.Join(home, "default.config")
 	content, err := readDefaultConfig(home)
 	if err != nil {
@@ -167,12 +176,17 @@ func SharedAuthPick(home, agent string) string {
 // false. Every write persists the Saveable projection, so a save also drops
 // any legacy yes-only entries the file still carried (presence-triggered
 // cleanup, same rule as the top-level-spelling migration below). Surgical,
-// idempotent, and refused when the file can't be parsed.
-func SaveSharedAuthDefaultPick(home, agent, companion string, yes bool) error {
+// idempotent, and refused when the file can't be parsed. guard is as for
+// SaveDefault.
+func SaveSharedAuthDefaultPick(home, agent, companion string, yes bool, guard func(func() error) error) error {
 	// Same as SaveDefault: home is not a store; creating it enrolls nothing.
 	if err := hostopen.PlainMkdirAll(home, 0o755, hostopen.StoreOwned); err != nil {
 		return err
 	}
+	return guard(func() error { return saveSharedAuthDefaultPick(home, agent, companion, yes) })
+}
+
+func saveSharedAuthDefaultPick(home, agent, companion string, yes bool) error {
 	path := filepath.Join(home, "default.config")
 	content, err := readDefaultConfig(home)
 	if err != nil {

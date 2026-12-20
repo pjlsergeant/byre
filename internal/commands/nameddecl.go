@@ -33,16 +33,29 @@ type declVerbs[T any] struct {
 	effectiveHas func(effective config.Merged, res skills.Resolved, name string) (bool, error)
 }
 
-// declLayerPath resolves which cascade layer file a verb edits, a short human
-// name for it, and the deferred target setup, run only when a write lands:
-// for a project layer that's the enrolling Bootstrap (the id-collision check
-// still fails loudly up front, and a no-op remove on a never-seen project
-// leaves no ~/.byre/projects/<id>); for the global layer it's a plain
-// MkdirAll of home.
-func declLayerPath(projectDir string, global bool) (path, label string, follow bool, prepare func() error, err error) {
+// declLayer is the cascade layer file a verb edits.
+type declLayer struct {
+	path   string
+	label  string // a short human name for the file
+	follow bool
+	// prepare is the deferred target setup, run only when a write lands: for
+	// a project layer the enrolling Bootstrap (the id-collision check still
+	// fails loudly up front, and a no-op remove on a never-seen project
+	// leaves no ~/.byre/projects/<id>); for the global layer a plain MkdirAll
+	// of home.
+	prepare func() error
+	// locked runs the verb's whole read-modify-write. For the global layer
+	// that is under the default lock, so a concurrent writer of the file (a
+	// `byre credentials set --global`, the editor, onboarding) cannot land
+	// between this verb's read and its save and be overwritten by it.
+	locked func(func() error) error
+}
+
+// declLayerPath resolves which cascade layer file a verb edits.
+func declLayerPath(s Streams, projectDir string, global bool) (declLayer, error) {
 	home, err := project.Home()
 	if err != nil {
-		return "", "", false, nil, err
+		return declLayer{}, err
 	}
 	if global {
 		// Not a store — no enrollment semantics — but AtomicWrite no longer
@@ -50,18 +63,33 @@ func declLayerPath(projectDir string, global bool) (path, label string, follow b
 		// must be able to create ~/.byre itself when its write lands.
 		// follow=true: default.config is host-owned (never inside any box
 		// mount) and a dotfiles symlink there is the user's own arrangement.
-		return filepath.Join(home, "default.config"), "global config", true,
-			func() error { return hostopen.PlainMkdirAll(home, 0o755, hostopen.StoreOwned) }, nil
+		mkHome := func() error { return hostopen.PlainMkdirAll(home, 0o755, hostopen.StoreOwned) }
+		return declLayer{
+			path: filepath.Join(home, "default.config"), label: "global config", follow: true,
+			prepare: mkHome,
+			// The lock file lives in home, so home is created before the
+			// lock is taken -- around the read as well as the write.
+			locked: func(fn func() error) error {
+				if err := mkHome(); err != nil {
+					return err
+				}
+				return withDefaultLock(s.Err, home, fn)
+			},
+		}, nil
 	}
 	paths, err := project.Resolve(projectDir)
 	if err != nil {
-		return "", "", false, nil, err
+		return declLayer{}, err
 	}
 	if err := paths.ValidateExisting(); err != nil {
-		return "", "", false, nil, err
+		return declLayer{}, err
 	}
 	// follow=false: the store project dir is what --self-edit mounts.
-	return filepath.Join(paths.Dir, config.ProjectConfigName), "project config", false, paths.Bootstrap, nil
+	return declLayer{
+		path: filepath.Join(paths.Dir, config.ProjectConfigName), label: "project config", follow: false,
+		prepare: paths.Bootstrap,
+		locked:  func(fn func() error) error { return fn() },
+	}, nil
 }
 
 // saveDeclLayer validates and writes an edited layer. Validate runs before
@@ -89,10 +117,15 @@ func saveDeclLayer(path string, follow bool, cur config.Config, prepare func() e
 // matching `!name` closure, and prints the shared outcome messages. The
 // caller prints any vocabulary-specific guidance after.
 func addNamedDecl[T any](s Streams, projectDir string, global bool, v declVerbs[T], name string, decl T) error {
-	path, label, follow, prepare, err := declLayerPath(projectDir, global)
+	layer, err := declLayerPath(s, projectDir, global)
 	if err != nil {
 		return err
 	}
+	return layer.locked(func() error { return addNamedDeclIn(s, layer, v, name, decl) })
+}
+
+func addNamedDeclIn[T any](s Streams, layer declLayer, v declVerbs[T], name string, decl T) error {
+	path, label, follow, prepare := layer.path, layer.label, layer.follow, layer.prepare
 	cur, err := config.ParseFile(path, follow)
 	if err != nil {
 		return err
@@ -151,10 +184,15 @@ func addNamedDecl[T any](s Streams, projectDir string, global bool, v declVerbs[
 // every project's skills, so it reports what it did and leaves closures to
 // an explicit remove in the affected project (or a hand edit).
 func removeNamedDecl[T any](s Streams, projectDir string, global bool, v declVerbs[T], name string) error {
-	path, label, follow, prepare, err := declLayerPath(projectDir, global)
+	layer, err := declLayerPath(s, projectDir, global)
 	if err != nil {
 		return err
 	}
+	return layer.locked(func() error { return removeNamedDeclIn(s, layer, global, v, name) })
+}
+
+func removeNamedDeclIn[T any](s Streams, layer declLayer, global bool, v declVerbs[T], name string) error {
+	path, label, follow, prepare := layer.path, layer.label, layer.follow, layer.prepare
 	cur, err := config.ParseFile(path, follow)
 	if err != nil {
 		return err

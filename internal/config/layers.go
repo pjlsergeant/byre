@@ -47,6 +47,26 @@ func LayerLockPath(home, name string) string {
 	return filepath.Join(LayersDir(home), name, "lock")
 }
 
+// DefaultLockPath is the advisory lock beside the global config
+// (<home>/default.config): the mutex for every byre writer of that file. The
+// global config belongs to no project, so no project's setup lock can
+// serialize it; its writers come from every project on the machine.
+//
+// Lock order: a project setup lock first, then this lock -- never the
+// reverse. Onboarding writes the global config while holding the project
+// setup lock, so a writer that held this lock and then waited on a project
+// or layer lock could deadlock against it. Nothing takes another lock while
+// holding this one.
+//
+// Never pass it to withTwoSetupLocks: that helper orders its two locks by
+// path string, which would take this lock first.
+//
+// The lock file is created in home without creating home itself, so every
+// taker creates home first.
+func DefaultLockPath(home string) string {
+	return filepath.Join(home, "default.lock")
+}
+
 // ValidateLayerName checks a layer name against the grammar. It is also the
 // path-traversal gate: every LayerPath caller runs it first, so a name can
 // never carry a separator or "..".

@@ -168,14 +168,19 @@ func onboardIfNeeded(s Streams, projectDir string, paths project.Paths, flagTemp
 		// (the recorded answers are idempotent and skip their prompts on the
 		// re-run).
 		if choice.SaveDefault {
-			if err := onboard.SaveDefault(paths.Home, choice.Template, choice.Agent); err != nil {
+			// The prompts are behind us: nothing below reads the terminal,
+			// so the default lock these saves take is never held across a
+			// question. The project setup lock is already held here, which
+			// is the lock order config.DefaultLockPath states.
+			guard := func(fn func() error) error { return withDefaultLock(s.Err, paths.Home, fn) }
+			if err := onboard.SaveDefault(paths.Home, choice.Template, choice.Agent, guard); err != nil {
 				return false, err
 			}
 			// Shared-auth: yes+companion writes table-shape pick; decline
 			// removes the agent's entry (no stored "no"). Only when the offer
 			// was made — a no-offer save must not touch the stored favourite.
 			if choice.SharedAuthOffered && choice.Agent != "" {
-				if err := onboard.SaveSharedAuthDefaultPick(paths.Home, choice.Agent, choice.SharedAuthCompanion, choice.SharedAuth); err != nil {
+				if err := onboard.SaveSharedAuthDefaultPick(paths.Home, choice.Agent, choice.SharedAuthCompanion, choice.SharedAuth, guard); err != nil {
 					return false, err
 				}
 			}

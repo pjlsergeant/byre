@@ -111,7 +111,8 @@ func Config(s Streams, projectDir string, global bool, layer string) error {
 	var editorRoots hostexec.Roots
 	var vols configui.VolumeAdmin // project volumes; machine volumes for --global; nil for --layer
 	var prepare func() error      // deferred store setup, run by the UI before its first write
-	var lockFile string           // the lock guarding THIS file ("" = no shared contender)
+	var lockFile string           // the setup or layer lock guarding THIS file
+	var guard func(func() error) error
 	// livePaths is the project whose session liveness qualifies the editor's
 	// exposure headline and its save report. Zero for --global/--layer: those
 	// files belong to no project, so there is no box for them to be about.
@@ -136,6 +137,10 @@ func Config(s Streams, projectDir string, global bool, layer string) error {
 		// creates directories, and quitting an unsaved editor should leave no
 		// fresh ~/.byre behind either: create home only when a write lands.
 		prepare = func() error { return hostopen.PlainMkdirAll(home, 0o755, hostopen.StoreOwned) }
+		// The global config's own lock: every byre writer of default.config
+		// takes it, from whichever project it runs. prepare runs before
+		// every save, so home exists when the lock file is created in it.
+		guard = func(write func() error) error { return withDefaultLock(s.Err, home, write) }
 		// Machine volumes belong to no project, so this is the editor
 		// that manages their data.
 		vols = newMachineVolumeAdmin(s.Err, projectDir)
@@ -197,11 +202,9 @@ func Config(s Streams, projectDir string, global bool, layer string) error {
 	// that the cascade can't honor once a global default exists).
 	// Writes ride the lock that guards the FILE: the project store's setup
 	// lock (worktree sessions share one store, so two editors saving at once
-	// is an ordinary shape), or the layer's own lock (every project extending
+	// is an ordinary shape), the layer's own lock (every project extending
 	// the layer writes that one file, and `byre credentials --layer` takes the
-	// same lock). --global has no shared contender and passes no guard -- the
-	// drift check still applies, unserialized.
-	var guard func(func() error) error
+	// same lock), or for --global the default lock set above.
 	if lockFile != "" {
 		guard = func(write func() error) error { return withSetupLock(s.Err, lockFile, write) }
 	}
@@ -215,7 +218,7 @@ func Config(s Streams, projectDir string, global bool, layer string) error {
 	if liveProject && boxRunningForEdit(livePaths, cur) {
 		liveNote = EditorLiveBoxNote
 	}
-	saved, err := configui.Run(title, path, cur, templates, agents, skillOpts, skillDescs, inh, vols, creds, target, prepare, guard, editorRoots, liveNote)
+	saved, err := runConfigEditor(title, path, cur, templates, agents, skillOpts, skillDescs, inh, vols, creds, target, prepare, guard, editorRoots, liveNote)
 	if err != nil {
 		return err
 	}
@@ -235,6 +238,10 @@ func Config(s Streams, projectDir string, global bool, layer string) error {
 	fmt.Fprintf(s.Err, "byre: wrote %s\n", path)
 	return nil
 }
+
+// runConfigEditor is the interactive editor, a variable so a test can stand
+// in for the screen and drive the prepare/guard hooks Config hands it.
+var runConfigEditor = configui.Run
 
 // EditorLiveBoxNote qualifies the config editor's exposure headline while a
 // box is running, and EditorSaveLiveClause qualifies the save report. Exported

@@ -198,8 +198,9 @@ func (m model) save() model {
 // guards the FILE, whichever editor reached it (the project store's setup
 // lock, shared by concurrent worktree sessions; a named layer's own lock,
 // shared with every project that extends it and with `byre credentials
-// --layer`). No guard -- the global editor -- writes directly; the drift
-// check still applies, it is just not serialized.
+// --layer`; the global config's default lock, shared with every byre writer
+// of that file). No guard writes directly; the drift check still applies,
+// it is just not serialized.
 // The new baseline is captured INSIDE the guard, immediately after the write
 // that established it. Re-reading after the lock releases reopens the very
 // hole drift detection closes: another session's write can land in the gap,

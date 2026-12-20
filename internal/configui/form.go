@@ -34,8 +34,9 @@ import (
 // happen — an explicit save or the $EDITOR round-trip — so the caller can defer
 // creating the target's directory until the user actually commits: opening the
 // editor and quitting must leave no trace.
-// guard, when non-nil, wraps every write in the caller's lock -- the project
-// store's setup lock, which is what concurrent worktree sessions contend on.
+// guard, when non-nil, wraps every write in the caller's lock -- the lock
+// that belongs to the file being edited (a project store's setup lock, a
+// layer's lock, the global config's default lock).
 // liveNote (empty = none) qualifies the exposure headline when the caller
 // found a box already running for this project: the headline's NEXT-LAUNCH
 // semantics are unchanged, and the note labels them.
