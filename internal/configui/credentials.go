@@ -37,9 +37,9 @@ import (
 // credentials set` and `byre credentials rekey` use, over the very file this
 // editor has open.
 //
-// nil means this editor cannot write credentials -- the --global editor, whose
-// file no credentials verb targets either -- and the Source picker then omits
-// the credential kinds rather than offering an option that could only refuse.
+// Every production editor has one. nil means the model cannot write
+// credentials (see canWriteCredentials), and the Source picker then omits the
+// credential kinds rather than offering an option that could only refuse.
 type CredentialAdmin interface {
 	// Disclosure is the cross-project warning the form shows BEFORE a value is
 	// accepted, empty for a file that reaches one project only. Layer changes
@@ -144,8 +144,10 @@ type pendingCredential struct {
 const credentialInputNote = "Use bracketed paste. Enter never saves."
 
 // canWriteCredentials reports whether this editor has a credential write path.
-// In production that is false for exactly one target: --global, whose
-// editor is handed no CredentialAdmin.
+// Every production editor (project, layer, --global) is handed one; models
+// built without a CredentialAdmin -- test fixtures for screens unrelated to
+// credentials -- offer no credential kinds and refuse credential rows rather
+// than reach a nil admin.
 func (m model) canWriteCredentials() bool { return m.creds != nil }
 
 // credentialBase is the drift baseline every credential write is held to.
@@ -162,11 +164,9 @@ func (m model) credentialFile() string {
 	return m.creds.File()
 }
 
-// credentialNoWritePathNote is what an editor with no credential write path
-// says about a credential row — the notes and the row's own refusal both. It
-// names no CLI verb: the screen that shows it has no credential write path
-// for its file.
-const credentialNoWritePathNote = "nothing here can write a credential to this file — set credentials in a project config or a layer"
+// credentialNoAdminNote is the refusal a model without a CredentialAdmin
+// gives a credential row (see canWriteCredentials).
+const credentialNoAdminNote = "this editor has no credential write path"
 
 // validateCredentialKey holds key to the credential-key rules, with the
 // remedy that fits whether this file already has a credential row under it.
@@ -181,14 +181,6 @@ func (m model) validateCredentialKey(key string) error {
 // and either write it or open the passphrase modal that must precede the first
 // write to this file. orig is the pre-commit model every refusal returns.
 func (m model) commitCredentialRow(orig model, key string, moving bool) model {
-	if !m.canWriteCredentials() {
-		// Unreachable today (the picker omits the credential scheme and
-		// existing rows refuse to open without a write path), and held to
-		// the same rule as those gates: the note names no CLI verb, because
-		// `byre credentials set` cannot target this file.
-		orig.itemErr = credentialNoWritePathNote
-		return orig
-	}
 	// The key rules ValidateLayer would apply, applied BEFORE the write rather
 	// than after it: the credential path writes on accept, so a save-time
 	// check would find the row already on disk. The reserved-key rule is the
@@ -368,9 +360,6 @@ func (m model) envItemNotes() []string {
 			return []string{"⚠ " + credentialUnsetNote}
 		}
 		return nil
-	}
-	if !m.canWriteCredentials() {
-		return []string{"⚠ " + credentialNoWritePathNote}
 	}
 	var notes []string
 	// The CR and end-line warnings lead because the clip takes notes from

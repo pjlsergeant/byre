@@ -209,3 +209,29 @@ func TestIntegrationTUIAddedPassthroughAppearsOnScreen(t *testing.T) {
 		t.Fatalf("form summary did not count the added passthrough:\n%s", form)
 	}
 }
+
+// The --global editor's Env screen offers the credential source, and the
+// credential form states the global reach before a value is typed. Nothing
+// is typed or saved: esc leaves the form.
+func TestIntegrationTUIGlobalEnvOffersCredentials(t *testing.T) {
+	Require(t)
+	_, env := storeEnv(t)
+	s := Start(t, Opts{Env: env}, Binary(t), "config", "--global")
+
+	s.WaitFor("GRANTS")
+	// Env vars is three below the first GRANTS field (Mounts, Ports, Egress).
+	e := s.Keys("Down", "Down", "Down", "Enter")
+	s.WaitForAfter(e, "a add")
+	e = s.Keys("a")
+	s.WaitForAfter(e, "Add Env var")
+
+	// Focus lands on Key; Up reaches the Source picker, which a new row
+	// opens on `value`.
+	s.Type("QA_GLOBAL")
+	e = s.Keys(append([]string{"Up"}, picks(t, "value", "credential")...)...)
+	s.WaitForAfter(e, "Delivered as")
+	s.WaitFor("writes to the global config")
+
+	e = s.Keys("Escape")
+	s.WaitForAfter(e, "a add")
+}

@@ -57,7 +57,7 @@ every command and flag.
 | `byre context add <name>` | Add or update standing instructions in the project config (or --global defaults). |
 | `byre context remove <name>` | Remove standing instructions (closure-smart). |
 | `byre context list` | Show the resolved standing instructions (name + source). |
-| `byre credentials` | Manage this project's credentials (age-encrypted rows in the config, delivered per launch after unlock). |
+| `byre credentials` | Manage credentials (age-encrypted rows in a project, layer, or global config, delivered per launch after unlock). |
 | `byre credentials set KEY` | Store a value under KEY: single-line masked terminal prompt, or whole piped stdin (including multiline file values). Never an argument. |
 | `byre credentials unset KEY` | Remove a credential row. The ciphertext goes with it. |
 | `byre credentials rekey` | Rotate one config file's credentials passphrase (the identity is unchanged). |

@@ -901,10 +901,9 @@ func TestErrLineKeepsDeliberateNewlinesAndStripsControls(t *testing.T) {
 
 // A credential row shares the Env screen with the passthroughs, and it reads
 // as what it is: the payload elides, and "host" would name a source it does
-// not have. This pins the RENDER; the editing half moved to credentials_test.go when the
-// editor grew its own write path (an editor with none — the --global one, and
-// this fixture — still refuses the row, and must not name a CLI verb that
-// cannot target its file).
+// not have. This pins the RENDER; the editing half is in credentials_test.go.
+// This fixture has no CredentialAdmin (no production editor lacks one), and
+// such a model refuses the row rather than reach a nil admin.
 func TestEnvScreenRendersACredentialRowAndRefusesItWithNoWritePath(t *testing.T) {
 	credentials.SetWorkFactorForTesting(10)
 	_, recipient, err := credentials.NewIdentity("pw")
@@ -930,19 +929,12 @@ func TestEnvScreenRendersACredentialRowAndRefusesItWithNoWritePath(t *testing.T)
 	if strings.Contains(line, "host ") || len(line) > 60 {
 		t.Fatalf("the row must not claim a host source nor carry the blob: %q", line)
 	}
-	m.target = TargetGlobal // the one target production leaves without a writer
 	m = openHostEnvRow(t, m, "STRIPE_KEY")
 	if m.mode == modeItem {
 		t.Fatal("a credential row must not open the picker editor where nothing can write one")
 	}
-	// The remedy must be one this user can actually carry out: NO credentials
-	// verb targets default.config, so naming `byre credentials set` here would
-	// send them to a command that writes a shadowing row in another file.
-	if !strings.Contains(m.status, credentialNoWritePathNote) {
-		t.Fatalf("the refusal must say nothing here can write one: %q", m.status)
-	}
-	if strings.Contains(m.status, "byre credentials") {
-		t.Fatalf("the refusal named a command that cannot target this file: %q", m.status)
+	if !strings.Contains(m.status, credentialNoAdminNote) {
+		t.Fatalf("the refusal must say this editor has no write path: %q", m.status)
 	}
 	// The value survives a save of everything else on the screen.
 	if got := m.assemble().EnvFromHost["STRIPE_KEY"]; got != row {

@@ -314,10 +314,9 @@ func TestEnvPickerOffersTheCredentialKinds(t *testing.T) {
 	if m.itemHasMode2 {
 		t.Fatal("the kind picker stayed on a scheme that has no kind")
 	}
-	// And where nothing can write one, the option is absent rather than
-	// present-and-refusing: an editor whose file no credentials verb targets
-	// (--global) must not offer a door that only ever closes.
-	none := newModel("t", "/tmp/x", config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetGlobal)
+	// And where nothing can write one -- a model built with no
+	// CredentialAdmin -- the option is absent rather than present-and-refusing.
+	none := newModel("t", "/tmp/x", config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
 	none.listField = fEnv
 	none = none.startItem(-1)
 	if strings.Contains(strings.Join(none.itemModeOpts, " "), "credential") {
@@ -1094,22 +1093,23 @@ func TestTheCredentialFormFitsAnEightyColumnTerminal(t *testing.T) {
 }
 
 // Rekey is reachable on the Env list only when this editor can write
-// credentials AND the file already carries an identity. --global has no
-// write path, so the binding is absent, not present-and-refusing. A file
-// with no identity has nothing to wrap, so the same.
+// credentials AND the file already carries an identity. A model with no
+// CredentialAdmin has no write path, so the binding is absent, not
+// present-and-refusing. A file with no identity has nothing to wrap, so the
+// same.
 func TestRekeyIsReachableOnlyWithAWritePathAndAnIdentity(t *testing.T) {
-	none := newModel("t", "/tmp/x", config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetGlobal)
+	none := newModel("t", "/tmp/x", config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
 	none.listField = fEnv
 	none.probeCredentialIdentity()
 	if none.canRekey() {
-		t.Fatal("the --global editor offered rekey")
+		t.Fatal("an editor with no write path offered rekey")
 	}
 	if v := none.viewList(); strings.Contains(v, "rekey") {
-		t.Fatalf("the --global list names a rekey surface:\n%s", v)
+		t.Fatalf("an editor with no write path names a rekey surface:\n%s", v)
 	}
 	pressed, _ := none.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
 	if pressed.(model).mode == modeCredRekey {
-		t.Fatal("r on the --global Env list opened the rekey modal")
+		t.Fatal("r on an Env list with no write path opened the rekey modal")
 	}
 
 	bare := credModel(t, newFakeCredAdmin(), nil)
@@ -1432,5 +1432,44 @@ func TestARefusedCredentialWriteKeepsTheBaseline(t *testing.T) {
 	}
 	if !bytes.Equal(done.saveBase, before) || done.credPending != nil {
 		t.Fatalf("a refused write moved the baseline or kept the value (pending=%v)", done.credPending != nil)
+	}
+}
+
+// The --global editor carries a credential write path like the others: the
+// picker offers both kinds, rekey is reachable once the file has an identity,
+// and the global disclosure shows in the form and the passphrase modal before
+// a value is accepted.
+func TestGlobalEditorOffersCredentialsAndDisclosesTheirReach(t *testing.T) {
+	const disclosure = "writes to the global config (/h/.byre/default.config) — every project on this machine takes this value, and every launch on this machine will then ask for this file's passphrase"
+	admin := newFakeCredAdmin()
+	admin.disclosure, admin.file = disclosure, "default"
+	m := credModel(t, admin, nil)
+	m.target = TargetGlobal
+
+	picker := m
+	picker.itemHostEnv = false
+	picker = picker.startItem(-1)
+	if !strings.Contains(strings.Join(picker.itemModeOpts, " "), "credential") {
+		t.Fatalf("the --global Source picker offers %v — no credential option", picker.itemModeOpts)
+	}
+	form := addCredential(m, credKindEnv, "OPENROUTER_KEY", "sk-or-1")
+	// The note wraps at the screen width, so the fragment is one that
+	// fits on a line.
+	if v := form.viewItem(); !strings.Contains(v, "writes to the global config") {
+		t.Fatalf("the --global form does not disclose the write target:\n%s", v)
+	}
+	modal := form.commitItem()
+	if v := modal.viewCredPass(); !strings.Contains(v, "writes to the global config") {
+		t.Fatalf("the --global passphrase modal does not disclose the write target:\n%s", v)
+	}
+	if admin.sets != 0 {
+		t.Fatal("the value was written before the disclosure could stop it")
+	}
+	done := typeCredPass(t, modal, "pw", "pw")
+	if done.itemErr != "" || admin.sets != 1 {
+		t.Fatalf("the --global set did not land: %q sets=%d", done.itemErr, admin.sets)
+	}
+	if !done.canRekey() {
+		t.Fatal("the --global editor with an identity hid the rekey surface")
 	}
 }

@@ -842,7 +842,7 @@ lower layer still declares the name. Applies on the next develop.`,
 func credentialsCmd(dir string, s commands.Streams) *cobra.Command {
 	creds := &cobra.Command{
 		Use:   "credentials",
-		Short: "Manage this project's credentials (age-encrypted rows in the config, delivered per launch after unlock).",
+		Short: "Manage credentials (age-encrypted rows in a project, layer, or global config, delivered per launch after unlock).",
 		Long: `Manage credentials: age-encrypted env_from_host rows in one config file,
 delivered to the box per launch after that file's passphrase unlocks them.
 set, unset and rekey write this project's config, a named layer with

@@ -27,10 +27,10 @@ import (
 // which is what Delete means on every other list field (drop this layer's
 // entry, re-inherit the one below) -- a second spelling of it in the picker
 // would be a concept the screen does not need.
-// `credential` comes LAST, and deliberately so: the editor that cannot write
-// one (--global, whose file no credentials verb targets either) offers the
-// first six and nothing else, and an option list that only ever SHRINKS from
-// the tail keeps every other scheme's index meaning one thing.
+// `credential` comes LAST, and deliberately so: a model with no credential
+// write path (see canWriteCredentials) offers the first six and nothing else,
+// and an option list that only ever SHRINKS from the tail keeps every other
+// scheme's index meaning one thing.
 //
 // `cwd:` sits beside `tz:` because it answers the same way: a host fact with no
 // argument to type.

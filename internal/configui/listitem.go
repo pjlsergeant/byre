@@ -591,18 +591,15 @@ func (m model) startItem(idx int) model {
 		// the picker's other schemes would write "" or a host source over the
 		// ciphertext, and a new value would write a good row on a key that
 		// cannot deliver. That is not repair; `byre credentials unset` is.
-		// An editor with no credential write path at all refuses every
-		// credential row for the same reason it offers no credential kinds:
-		// nothing here can write one. It says THAT, and names no verb.
-		// Damaged-row repair there is a hand edit, or removing the row.
-		// Where a write path exists, the unset it names carries the flag
-		// that targets this editor's file: an unqualified one acts on the
-		// project config and leaves this row as it is.
+		// The unset it names carries the flag that targets this editor's
+		// file: an unqualified one acts on the project config and leaves
+		// this row as it is. A model with no CredentialAdmin refuses every
+		// credential row (see canWriteCredentials).
 		if idx >= 0 && m.itemHostEnv && config.IsCredentialSource(m.hostEnv[idx].Value) {
 			src := m.hostEnv[idx].Value
 			key := m.hostEnv[idx].Key
 			if !m.canWriteCredentials() {
-				m.status = key + " is a credential — " + credentialNoWritePathNote + "; to repair this row, edit the file by hand or remove the row"
+				m.status = key + " is a credential — " + credentialNoAdminNote
 				return m
 			}
 			if _, usable, perr := config.ParseEncryptedRow(m.credentialFile(), key, src); !usable || perr != nil {

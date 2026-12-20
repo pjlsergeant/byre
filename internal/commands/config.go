@@ -118,9 +118,9 @@ func Config(s Streams, projectDir string, global bool, layer string) error {
 	// files belong to no project, so there is no box for them to be about.
 	var livePaths project.Paths
 	var liveProject bool
-	// creds is the editor's credential write path: a project config and a
-	// named layer get one. The --global editor gets none, so its Env screen
-	// offers no credential kinds and shows credential rows read-only.
+	// creds is the editor's credential write path, aimed at the file this
+	// editor has open -- the same target, disclosure and lock the matching
+	// `byre credentials` verb uses.
 	var creds configui.CredentialAdmin
 	switch target {
 	case configui.TargetGlobal:
@@ -139,6 +139,11 @@ func Config(s Streams, projectDir string, global bool, layer string) error {
 		// takes it, from whichever project it runs. prepare runs before
 		// every save, so home exists when the lock file is created in it.
 		guard = func(write func() error) error { return withDefaultLock(s.Err, home, write) }
+		// The credential write takes the same default lock, and the lock is
+		// not re-entrant: it must never run inside guard. It does not --
+		// configui calls creds from its own accept handlers, and guard wraps
+		// only the ^s Save.
+		creds = &credentialAdmin{s: s, t: globalCredTarget(home)}
 		// Machine volumes belong to no project, so this is the editor
 		// that manages their data.
 		vols = newMachineVolumeAdmin(s.Err, projectDir)

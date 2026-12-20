@@ -2,6 +2,7 @@ package commands
 
 import (
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/pjlsergeant/byre/internal/config"
 	"github.com/pjlsergeant/byre/internal/configui"
+	"github.com/pjlsergeant/byre/internal/credentials"
 	"github.com/pjlsergeant/byre/internal/hostexec"
 	"github.com/pjlsergeant/byre/internal/lock"
 )
@@ -107,4 +109,41 @@ func TestGlobalDeclVerbsTakeTheDefaultLock(t *testing.T) {
 	assertWaitsOnDefaultLock(t, home, func(s Streams) error {
 		return MCPRemove(s, t.TempDir(), true, "srv")
 	}, gone)
+}
+
+// The --global editor gets the global credential write path: the same target,
+// disclosure and lock as `byre credentials set --global`. Its credential write
+// runs outside the save guard (both take the default lock, which is not
+// re-entrant), so a set followed by a save both land.
+func TestGlobalEditorGetsTheGlobalCredentialWritePath(t *testing.T) {
+	credentials.SetWorkFactorForTesting(10)
+	home := t.TempDir()
+	t.Setenv("BYRE_HOME", home)
+	old := runConfigEditor
+	t.Cleanup(func() { runConfigEditor = old })
+	runConfigEditor = func(_, path string, _ config.Config, _, _, _ []string, _ map[string]string, _ configui.Inherited, _ configui.VolumeAdmin, creds configui.CredentialAdmin, _ configui.Target, prepare func() error, guard func(func() error) error, _ hostexec.Roots, _ string) (bool, error) {
+		if creds == nil {
+			t.Fatal("the --global editor was handed no credential write path")
+		}
+		if creds.File() != "default" || !strings.Contains(creds.Disclosure(), GlobalWriteEveryProject) {
+			t.Fatalf("credential admin aims at %q with disclosure %q", creds.File(), creds.Disclosure())
+		}
+		if err := prepare(); err != nil {
+			return false, err
+		}
+		res, err := creds.Set(configui.CredentialWrite{Key: "K", Kind: credentials.KindEnv, Value: []byte("v"), Passphrase: "pw", Base: configui.CredentialBase{Err: fs.ErrNotExist}})
+		if err != nil {
+			t.Fatalf("editor credential set: %v", err)
+		}
+		return true, guard(func() error {
+			return configui.Save(path, true, config.Config{EnvFromHost: map[string]string{"K": res.Row}, Apt: []string{"jq"}}, res.File, nil, false)
+		})
+	}
+	s, _, _ := testStreams("", true)
+	if err := Config(s, t.TempDir(), true, ""); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := openCredRow(t, filepath.Join(home, "default.config"), "pw", "K"); string(v) != "v" {
+		t.Fatalf("global row: %q", v)
+	}
 }
