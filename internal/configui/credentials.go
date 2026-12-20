@@ -46,6 +46,10 @@ type CredentialAdmin interface {
 	// propagate live (ADR 0035), so a user typing a production key into a
 	// shared layer has to know that while they can still stop.
 	Disclosure() string
+	// File is the cascade label of the file this admin writes ("project",
+	// "layer:acme", "default") -- what a repair message passes to
+	// config.CredentialCommand so the verb it names targets this file.
+	File() string
 	// HasIdentity reports whether the file already carries a [credentials]
 	// block. False means the next Set MINTS one and needs a passphrase, and
 	// that Rekey has nothing to wrap — the Env screen hides the rekey
@@ -126,20 +130,28 @@ const credentialInputNote = "Use bracketed paste. Enter never saves."
 
 // canWriteCredentials reports whether this editor has a credential write path.
 // In production that is false for exactly one target: --global, whose
-// default.config no credentials verb can name.
+// editor is handed no CredentialAdmin.
 func (m model) canWriteCredentials() bool { return m.creds != nil }
+
+// credentialFile is the cascade label of the file this editor writes
+// credentials to, "" when it has no credential write path.
+func (m model) credentialFile() string {
+	if m.creds == nil {
+		return ""
+	}
+	return m.creds.File()
+}
 
 // credentialNoWritePathNote is what an editor with no credential write path
 // says about a credential row — the notes and the row's own refusal both. It
-// names no CLI verb ON PURPOSE: `byre credentials set` cannot target this
-// file, so naming it would send a user to a command that writes a SHADOWING
-// row in another file instead of repairing the one they are looking at.
+// names no CLI verb: the screen that shows it has no credential write path
+// for its file.
 const credentialNoWritePathNote = "nothing here can write a credential to this file — set credentials in a project config or a layer"
 
 // validateCredentialKey holds key to the credential-key rules, with the
 // remedy that fits whether this file already has a credential row under it.
 func (m model) validateCredentialKey(key string) error {
-	return config.ValidateCredentialSetKey(key, slices.ContainsFunc(m.hostEnv, func(it kvItem) bool {
+	return config.ValidateCredentialSetKey(m.credentialFile(), key, slices.ContainsFunc(m.hostEnv, func(it kvItem) bool {
 		return it.Key == key && config.IsCredentialSource(it.Value)
 	}))
 }
@@ -510,7 +522,7 @@ func (m model) viewCredPass() string {
 		// NOT "holds no credentials yet": the screen behind this modal lists
 		// those rows. They are orphans — the identity that opened them is gone
 		// — and the passphrase being chosen here does not bring them back.
-		for _, l := range wrapLine("⚠ "+credentials.OrphanRowsWarning(n), m.width) {
+		for _, l := range wrapLine("⚠ "+credentials.OrphanRowsWarning(n, config.CredentialCommand(m.credentialFile(), "unset KEY")), m.width) {
 			b.WriteString(warnStyle.Render(l) + "\n")
 		}
 		b.WriteString("\n")

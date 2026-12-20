@@ -51,16 +51,16 @@ func TestParseEncryptedRowSchemes(t *testing.T) {
 	env := encRow(t, recipient, "STRIPE_KEY", credentials.KindEnv, "sk-live")
 	file := encRow(t, recipient, "TLS_CERT", credentials.KindFile, "cert")
 
-	row, ok, err := ParseEncryptedRow("STRIPE_KEY", env)
+	row, ok, err := ParseEncryptedRow("project", "STRIPE_KEY", env)
 	if err != nil || !ok || row.Kind != credentials.KindEnv || row.Key != "STRIPE_KEY" {
 		t.Fatalf("env scheme: row=%+v ok=%v err=%v", row, ok, err)
 	}
-	if row, ok, err := ParseEncryptedRow("TLS_CERT", file); err != nil || !ok || row.Kind != credentials.KindFile {
+	if row, ok, err := ParseEncryptedRow("project", "TLS_CERT", file); err != nil || !ok || row.Kind != credentials.KindFile {
 		t.Fatalf("file scheme: row=%+v ok=%v err=%v", row, ok, err)
 	}
 	// An ordinary literal is still a literal — including "", the disable.
 	for _, plain := range []string{"", "sk-live-plaintext", "encrypted", "not-encrypted:x"} {
-		if _, ok, err := ParseEncryptedRow("K", plain); ok || err != nil {
+		if _, ok, err := ParseEncryptedRow("project", "K", plain); ok || err != nil {
 			t.Fatalf("literal %q: ok=%v err=%v", plain, ok, err)
 		}
 	}
@@ -69,16 +69,16 @@ func TestParseEncryptedRowSchemes(t *testing.T) {
 func TestParseEncryptedRowRejections(t *testing.T) {
 	// A row that NAMES the scheme and carries an unusable payload is a stop,
 	// and the refusal names the rule that fired plus the offending value.
-	_, _, err := ParseEncryptedRow("STRIPE_KEY", "encrypted:not base64!!")
+	_, _, err := ParseEncryptedRow("project", "STRIPE_KEY", "encrypted:not base64!!")
 	if err == nil || !strings.Contains(err.Error(), "not valid base64") ||
 		!strings.Contains(err.Error(), "STRIPE_KEY") || !strings.Contains(err.Error(), "not base64") {
 		t.Fatalf("bad base64: %v", err)
 	}
-	if _, _, err := ParseEncryptedRow("STRIPE_KEY", "encrypted:"); err == nil ||
+	if _, _, err := ParseEncryptedRow("project", "STRIPE_KEY", "encrypted:"); err == nil ||
 		!strings.Contains(err.Error(), "no ciphertext") || !strings.Contains(err.Error(), EncryptedScheme) {
 		t.Fatalf("empty payload: %v", err)
 	}
-	if _, _, err := ParseEncryptedRow("TLS_CERT", "encrypted-file:"); err == nil ||
+	if _, _, err := ParseEncryptedRow("project", "TLS_CERT", "encrypted-file:"); err == nil ||
 		!strings.Contains(err.Error(), "no ciphertext") || !strings.Contains(err.Error(), EncryptedFileScheme) {
 		t.Fatalf("empty file payload: %v", err)
 	}
@@ -104,24 +104,24 @@ func TestParseEncryptedRowRejections(t *testing.T) {
 func TestParseEncryptedRowRefusesTheReservedManifestKey(t *testing.T) {
 	_, recipient := mintIdentity(t, "pw")
 	row := encRow(t, recipient, ReservedCredentialItem, credentials.KindEnv, "sk-live")
-	_, ok, err := ParseEncryptedRow(ReservedCredentialItem, row)
+	_, ok, err := ParseEncryptedRow("project", ReservedCredentialItem, row)
 	if ok || err == nil || !strings.Contains(err.Error(), "reserved") ||
 		!strings.Contains(err.Error(), ReservedCredentialItem) {
 		t.Fatalf("want a refusal naming the reservation and the key: ok=%v err=%v", ok, err)
 	}
 	// The reservation is a CREDENTIAL rule: an ordinary passthrough may still
 	// be keyed manifest.
-	if _, ok, err := ParseEncryptedRow(ReservedCredentialItem, "env:MANIFEST"); ok || err != nil {
+	if _, ok, err := ParseEncryptedRow("project", ReservedCredentialItem, "env:MANIFEST"); ok || err != nil {
 		t.Fatalf("a non-credential row keyed manifest must pass: ok=%v err=%v", ok, err)
 	}
-	if err := ValidateCredentialKey("MANIFEST"); err != nil {
+	if err := ValidateCredentialKey("project", "MANIFEST"); err != nil {
 		t.Fatalf("the reservation is exact, not case-folded: %v", err)
 	}
 }
 
 func mustRowErr(t *testing.T, key, value string) error {
 	t.Helper()
-	_, _, err := ParseEncryptedRow(key, value)
+	_, _, err := ParseEncryptedRow("project", key, value)
 	if err == nil {
 		t.Fatalf("ParseEncryptedRow(%q) should have failed", value)
 	}
@@ -138,7 +138,7 @@ func TestFormatEncryptedRowRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	row, ok, err := ParseEncryptedRow("K", value)
+	row, ok, err := ParseEncryptedRow("project", "K", value)
 	if err != nil || !ok || row.Kind != credentials.KindFile || string(row.Blob) != string(blob) {
 		t.Fatalf("round trip: ok=%v err=%v kind=%s", ok, err, row.Kind)
 	}
@@ -496,17 +496,17 @@ func TestCascadeFilesDegradation(t *testing.T) {
 // prefix shapes plus one name of each export failure mode.
 func TestValidateCredentialKeyRefusesBashOwnedNames(t *testing.T) {
 	for _, k := range []string{"SECONDS", "UID", "LINENO", "_", "GROUPS", "BASH_REMATCH", "COMP_LINE", "SHLVL", "PS1", "PROMPT_COMMAND"} {
-		err := ValidateCredentialKey(k)
+		err := ValidateCredentialKey("project", k)
 		if err == nil || !strings.Contains(err.Error(), "bash owns this name") ||
 			!strings.Contains(err.Error(), k) {
 			t.Errorf("ValidateCredentialKey(%q) = %v, want the bash-owned refusal naming the key", k, err)
 		}
 		// The two remedies: an existing row is unset; a new key just
 		// takes another name, since there is nothing to unset.
-		if err != nil && !strings.Contains(err.Error(), CredentialUnsetRemedy(k)) {
+		if err != nil && !strings.Contains(err.Error(), CredentialUnsetRemedy("project", k)) {
 			t.Errorf("ValidateCredentialKey(%q) = %v, want the unset remedy for an existing row", k, err)
 		}
-		nerr := ValidateCredentialSetKey(k, false)
+		nerr := ValidateCredentialSetKey("project", k, false)
 		if nerr == nil || !strings.Contains(nerr.Error(), "bash owns this name") ||
 			!strings.Contains(nerr.Error(), NewCredentialKeyRemedy) || strings.Contains(nerr.Error(), "credentials unset") {
 			t.Errorf("ValidateCredentialSetKey(%q, false) = %v, want the bash-owned refusal with the new-key remedy", k, nerr)
@@ -516,7 +516,7 @@ func TestValidateCredentialKeyRefusesBashOwnedNames(t *testing.T) {
 	// is exact, not a substring or case-folded match.
 	for _, k := range []string{"IFS", "PATH", "HOME", "STRIPE_KEY", "MY_SECONDS", "seconds", "UIDX", "COMP",
 		"BASHFUL_KEY", "BASHX", "BASHPIDX"} {
-		if err := ValidateCredentialKey(k); err != nil {
+		if err := ValidateCredentialKey("project", k); err != nil {
 			t.Errorf("ValidateCredentialKey(%q) = %v, want accepted", k, err)
 		}
 	}
@@ -527,7 +527,27 @@ func TestValidateCredentialKeyRefusesBashOwnedNames(t *testing.T) {
 	}
 	_, recipient := mintIdentity(t, "pw")
 	row := encRow(t, recipient, "UID", credentials.KindEnv, "sk-live")
-	if _, ok, err := ParseEncryptedRow("UID", row); ok || err == nil || !strings.Contains(err.Error(), "bash owns this name") {
+	if _, ok, err := ParseEncryptedRow("project", "UID", row); ok || err == nil || !strings.Contains(err.Error(), "bash owns this name") {
 		t.Fatalf("a hand-written credential row keyed UID must be refused at the row gate: ok=%v err=%v", ok, err)
+	}
+}
+
+// A launch reading a reserved-key row names the unset for the file that
+// carries it: an unqualified unset would act on the project config.
+func TestEncryptedRowsReservedKeyRemedyNamesTheFile(t *testing.T) {
+	row, err := FormatEncryptedRow(credentials.KindEnv, []byte("ciphertext"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ label, want string }{
+		{"default", "byre credentials unset SECONDS --global"},
+		{"layer:acme", "byre credentials unset SECONDS --layer acme"},
+		{"project", "byre credentials unset SECONDS,"},
+	} {
+		f := CascadeFile{Label: tc.label, Path: "/x/" + tc.label, Cfg: Config{EnvFromHost: map[string]string{"SECONDS": row}}}
+		_, err := EncryptedRows([]CascadeFile{f})
+		if err == nil || !strings.Contains(err.Error(), "bash owns this name") || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: reserved-key refusal = %v, want the remedy %q", tc.label, err, tc.want)
+		}
 	}
 }

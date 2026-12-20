@@ -843,12 +843,26 @@ func credentialsCmd(dir string, s commands.Streams) *cobra.Command {
 	creds := &cobra.Command{
 		Use:   "credentials",
 		Short: "Manage this project's credentials (age-encrypted rows in the config, delivered per launch after unlock).",
-		Args:  cobra.ArbitraryArgs,
+		Long: `Manage credentials: age-encrypted env_from_host rows in one config file,
+delivered to the box per launch after that file's passphrase unlocks them.
+set, unset and rekey write this project's config, a named layer with
+--layer <name>, or the global config with --global (every project on this
+machine takes a global credential, and every launch asks for its
+passphrase). list shows the whole cascade.`,
+		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return usageError("usage: byre credentials set|unset|rekey|list")
 		},
 	}
-	var setFile, setLayer = false, ""
+	// --global and --layer name two different files. Refused here, as usage,
+	// so neither file is read and no verb runs.
+	oneFile := func(cmd *cobra.Command, global bool, layer string) error {
+		if global && layer != "" {
+			return usageError(cmd.CommandPath() + ": --global and --layer are different files; pick one")
+		}
+		return nil
+	}
+	var setFile, setGlobal, setLayer = false, false, ""
 	set := &cobra.Command{
 		Use:   "set KEY",
 		Short: "Store a value under KEY: single-line masked terminal prompt, or whole piped stdin (including multiline file values). Never an argument.",
@@ -863,14 +877,23 @@ the passphrase that will open it. Later sets need no passphrase: values are
 encrypted to the identity's cleartext recipient.
 
 --file delivers the value as a file on the session tmpfs, with KEY holding
-its path; without it the value is exported as KEY itself.`,
-		Args: exactArgsU(1, "credentials set KEY [--file] [--layer <name>]"),
+its path; without it the value is exported as KEY itself.
+
+--global writes the global config instead: every project on this machine
+takes the value, and every launch on this machine asks for that file's
+passphrase.`,
+		Args: exactArgsU(1, "credentials set KEY [--file] [--global | --layer <name>]"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return commands.CredentialsSet(s, dir, args[0], setFile, setLayer)
+			if err := oneFile(cmd, setGlobal, setLayer); err != nil {
+				return err
+			}
+			return commands.CredentialsSet(s, dir, args[0], setFile, setGlobal, setLayer)
 		},
 	}
 	set.Flags().BoolVar(&setFile, "file", false, "deliver the value as a file on the session tmpfs; KEY carries the path")
+	set.Flags().BoolVar(&setGlobal, "global", false, "write to your global config (~/.byre/default.config) instead (every project on this machine takes the value)")
 	set.Flags().StringVar(&setLayer, "layer", "", "write to a named layer instead of this project's config (every project extending it takes the value)")
+	var unsetGlobal bool
 	var unsetLayer string
 	unset := &cobra.Command{
 		Use:   "unset KEY",
@@ -878,12 +901,17 @@ its path; without it the value is exported as KEY itself.`,
 		Long: `Remove the KEY row from one config file. The encrypted value lives IN the
 row, so removing it discards the value — there is no separate store keeping
 a copy.`,
-		Args: exactArgsU(1, "credentials unset KEY [--layer <name>]"),
+		Args: exactArgsU(1, "credentials unset KEY [--global | --layer <name>]"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return commands.CredentialsUnset(s, dir, args[0], unsetLayer)
+			if err := oneFile(cmd, unsetGlobal, unsetLayer); err != nil {
+				return err
+			}
+			return commands.CredentialsUnset(s, dir, args[0], unsetGlobal, unsetLayer)
 		},
 	}
+	unset.Flags().BoolVar(&unsetGlobal, "global", false, "remove from your global config (~/.byre/default.config) instead")
 	unset.Flags().StringVar(&unsetLayer, "layer", "", "remove from a named layer instead of this project's config")
+	var rekeyGlobal bool
 	var rekeyLayer string
 	rekey := &cobra.Command{
 		Use:   "rekey",
@@ -892,9 +920,13 @@ a copy.`,
 identity itself does not rotate, so every value row stays byte-identical.`,
 		Args: noArgsU,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return commands.CredentialsRekey(s, dir, rekeyLayer)
+			if err := oneFile(cmd, rekeyGlobal, rekeyLayer); err != nil {
+				return err
+			}
+			return commands.CredentialsRekey(s, dir, rekeyGlobal, rekeyLayer)
 		},
 	}
+	rekey.Flags().BoolVar(&rekeyGlobal, "global", false, "rekey your global config's identity (~/.byre/default.config) instead")
 	rekey.Flags().StringVar(&rekeyLayer, "layer", "", "rekey a named layer's identity instead of this project's config")
 	creds.AddCommand(
 		set,

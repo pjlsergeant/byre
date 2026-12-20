@@ -52,13 +52,17 @@ const EmptyPassphraseWorthless = "an empty passphrase would leave the at-rest en
 // identity that opened them is gone), a fresh identity worsens nothing, and a
 // launch already stops on them. What is owed is the truth — that the
 // passphrase being chosen does not open them, and what does repair them.
-func OrphanRowsWarning(n int) string {
+//
+// unset is the command that removes one of those rows from THIS file, as
+// config.CredentialCommand spells it ("byre credentials unset KEY", plus
+// --global or --layer <name> for a file that is not the project config).
+func OrphanRowsWarning(n int, unset string) string {
 	rows, them, each := "rows", "them", "each row"
 	if n == 1 {
 		rows, them, each = "row", "it", "that row"
 	}
-	return fmt.Sprintf("this file holds %d credential %s whose identity is missing: the passphrase you choose here does NOT open %s — unset %s and set its value again (byre credentials unset KEY)",
-		n, rows, them, each)
+	return fmt.Sprintf("this file holds %d credential %s whose identity is missing: the passphrase you choose here does NOT open %s — unset %s and set its value again (%s)",
+		n, rows, them, each, unset)
 }
 
 // ErrBadPassphrase is the wrong-passphrase answer, distinguished from a

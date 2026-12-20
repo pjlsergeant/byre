@@ -23,7 +23,8 @@ package commands
 // file under a lock in the layer's own directory — a layer is reachable from
 // every project that extends it, so a project lock would leave two projects
 // writing one file unserialized, and the loser's edit would be refused after
-// the fact instead of waiting its turn.
+// the fact instead of waiting its turn. The global config is written under
+// its own default lock, for the same reason at machine scope.
 
 import (
 	"bytes"
@@ -59,24 +60,42 @@ var (
 // credTarget is the physical file a verb writes: credential rows and the
 // identity that opens them belong to ONE file, never to the merged cascade.
 type credTarget struct {
-	path     string
-	follow   bool   // the target's trust class (see configui.Save)
-	label    string // "project config", "layer acme"
+	path   string
+	follow bool   // the target's trust class (see configui.Save)
+	label  string // "project config", "layer acme", "global config"
+	// file is the cascade label of the same file ("project", "layer:acme",
+	// "default"), which config.CredentialCommand turns into the flag a repair
+	// message names.
+	file     string
 	lockFile string
+	// waitNote is the line printed while waiting on lockFile; empty is the
+	// project setup lock's note.
+	waitNote string
 	// prepare is the store enrollment a write needs (Paths.Bootstrap for the
 	// project target, nothing for a layer). writeCredTarget runs it BEFORE
 	// taking the lock — see the note there.
 	prepare func() error
-	// disclosure is the cross-project warning a layer target carries, empty
-	// for the project's own config.
+	// disclosure is the cross-project warning a layer or global target
+	// carries, empty for the project's own config.
 	disclosure string
 }
 
-// credentialTarget resolves --layer (or its absence) to the file a verb
-// writes. A layer target carries the write-target disclosure: layer changes
-// propagate live (ADR 0035), so the cross-project effect must be
-// unmistakable BEFORE a value is accepted.
-func credentialTarget(projectDir, layer string) (credTarget, error) {
+// credentialTarget resolves --global, --layer, or neither to the file a verb
+// writes. A layer or global target carries the write-target disclosure:
+// changes to either reach other projects live (ADR 0035), so the
+// cross-project effect must be unmistakable BEFORE a value is accepted.
+//
+// --global resolves no project: the global config belongs to none, so the
+// verb works from any directory and enrolls nothing for the one it runs in.
+// The cobra edge refuses --global with --layer before this is reached.
+func credentialTarget(projectDir string, global bool, layer string) (credTarget, error) {
+	if global {
+		home, err := project.Home()
+		if err != nil {
+			return credTarget{}, err
+		}
+		return globalCredTarget(home), nil
+	}
 	paths, err := project.Resolve(projectDir)
 	if err != nil {
 		return credTarget{}, err
@@ -93,8 +112,9 @@ func credentialTarget(projectDir, layer string) (credTarget, error) {
 	return layerCredTarget(paths.Home, layer), nil
 }
 
-// projectCredTarget and layerCredTarget are the two write targets themselves,
-// separate from the --layer resolution above because the editor reaches them
+// projectCredTarget, layerCredTarget and globalCredTarget are the write
+// targets themselves, separate from the flag resolution above because the
+// editor reaches them
 // from what IT knows: a layer editor has a home and a layer name and no
 // resolvable project at all, and re-deriving the target from a project would
 // refuse to open the credential path for exactly the file it is editing.
@@ -103,6 +123,7 @@ func projectCredTarget(paths project.Paths) credTarget {
 		path:     filepath.Join(paths.Dir, config.ProjectConfigName),
 		follow:   false, // the store project dir is what --self-edit mounts
 		label:    "project config",
+		file:     "project",
 		lockFile: paths.LockFile,
 		prepare:  paths.Bootstrap,
 	}
@@ -120,9 +141,42 @@ func layerCredTarget(home, layer string) credTarget {
 		path:       path,
 		follow:     true,
 		label:      "layer " + layer,
+		file:       "layer:" + layer,
 		lockFile:   config.LayerLockPath(home, layer),
 		disclosure: layerWriteDisclosure(home, layer, path),
 	}
+}
+
+func globalCredTarget(home string) credTarget {
+	path := filepath.Join(home, "default.config")
+	return credTarget{
+		// follow=true: default.config is host-owned (never inside a box
+		// mount), so a dotfiles symlink there is the user's own arrangement.
+		// The lock is the global config's own: every project on the machine
+		// reaches this file, and no project's setup lock can serialize them.
+		path:     path,
+		follow:   true,
+		label:    "global config",
+		file:     "default",
+		lockFile: config.DefaultLockPath(home),
+		waitNote: defaultWaitNote,
+		// Not a store — no enrollment semantics — but AtomicWrite creates no
+		// directories, and the default lock's file is created in home, so a
+		// first write on a fresh machine creates home before the lock.
+		prepare:    func() error { return hostopen.PlainMkdirAll(home, 0o755, hostopen.StoreOwned) },
+		disclosure: globalWriteDisclosure(path),
+	}
+}
+
+// GlobalWriteEveryProject is the stable fragment of the global target's
+// disclosure: a global credential reaches every project on the machine.
+const GlobalWriteEveryProject = "every project on this machine takes this value"
+
+// globalWriteDisclosure states what writing a credential to the global config
+// means: every project takes it, and so every launch anywhere asks for this
+// file's passphrase once the file carries a credential.
+func globalWriteDisclosure(path string) string {
+	return fmt.Sprintf("writes to the global config (%s) — %s, and every launch on this machine will then ask for this file's passphrase", path, GlobalWriteEveryProject)
 }
 
 // credentialAdmin is the editor's configui.CredentialAdmin: the credential
@@ -137,6 +191,8 @@ type credentialAdmin struct {
 var _ configui.CredentialAdmin = (*credentialAdmin)(nil)
 
 func (a *credentialAdmin) Disclosure() string { return a.t.disclosure }
+
+func (a *credentialAdmin) File() string { return a.t.file }
 
 func (a *credentialAdmin) HasIdentity() (bool, error) {
 	f, err := readCredTarget(a.t)
@@ -168,7 +224,7 @@ func (a *credentialAdmin) Set(w configui.CredentialWrite) (configui.CredentialRe
 	if err != nil {
 		return configui.CredentialResult{}, err
 	}
-	if err := config.ValidateCredentialSetKey(w.Key, config.IsCredentialSource(f.cfg.EnvFromHost[w.Key])); err != nil {
+	if err := config.ValidateCredentialSetKey(a.t.file, w.Key, config.IsCredentialSource(f.cfg.EnvFromHost[w.Key])); err != nil {
 		return configui.CredentialResult{}, err
 	}
 	// The identity question is answered TWICE — at accept (which decides
@@ -326,7 +382,7 @@ func readCredTarget(t credTarget) (credFile, error) {
 // between the read this operation planned against and the write.
 var ErrCredentialFileChanged = errors.New("the config file changed while this command was working — nothing was written; run the command again against the current file")
 
-// writeCredTarget applies mutate to the target under the setup lock,
+// writeCredTarget applies mutate to the target under the target's lock,
 // compare-and-swapping against the bytes the caller read. The mutation is
 // re-parsed before it lands: a write that would leave the file unopenable —
 // or its identity unreadable — is refused with the file untouched.
@@ -359,8 +415,12 @@ func writeCredTarget(s Streams, t credTarget, base credFile, mutate func(*tomldo
 			return nil, err
 		}
 	}
+	waitNote := t.waitNote
+	if waitNote == "" {
+		waitNote = setupWaitNote
+	}
 	var written []byte
-	err := withSetupLock(s.Err, t.lockFile, func() error {
+	err := withLockNoting(s.Err, t.lockFile, waitNote, func() error {
 		now, err := hostopen.ReadFileBounded(t.path, t.follow, config.MaxConfigBytes)
 		if !sameCredFileState(now, err, base.raw, base.readErr) {
 			return ErrCredentialFileChanged
@@ -417,7 +477,7 @@ func sameCredFileState(a []byte, aErr error, b []byte, bErr error) bool {
 	}
 }
 
-// CredentialsSet implements `byre credentials set KEY [--file] [--layer]`:
+// CredentialsSet implements `byre credentials set KEY [--file] [--global|--layer]`:
 // encrypt a value to the target file's recipient and write the row. The
 // value is masked from the terminal or piped on stdin, never argv.
 //
@@ -425,7 +485,7 @@ func sameCredFileState(a []byte, aErr error, b []byte, bErr error) bool {
 // identity, prompting for the passphrase that wraps it. Every later set
 // encrypts to the cleartext recipient, so setting one never asks for a
 // passphrase.
-func CredentialsSet(s Streams, projectDir, key string, fileKind bool, layer string) error {
+func CredentialsSet(s Streams, projectDir, key string, fileKind, global bool, layer string) error {
 	if err := config.ValidateEnvFromHostKey(key); err != nil {
 		return err
 	}
@@ -433,7 +493,7 @@ func CredentialsSet(s Streams, projectDir, key string, fileKind bool, layer stri
 	if fileKind {
 		kind = credentials.KindFile
 	}
-	t, err := credentialTarget(projectDir, layer)
+	t, err := credentialTarget(projectDir, global, layer)
 	if err != nil {
 		return err
 	}
@@ -443,7 +503,7 @@ func CredentialsSet(s Streams, projectDir, key string, fileKind bool, layer stri
 	}
 	// Refused before the value prompt, not after the row is written: a key
 	// the delivery stream reserves or bash owns cannot carry a credential.
-	if err := config.ValidateCredentialSetKey(key, config.IsCredentialSource(f.cfg.EnvFromHost[key])); err != nil {
+	if err := config.ValidateCredentialSetKey(t.file, key, config.IsCredentialSource(f.cfg.EnvFromHost[key])); err != nil {
 		return err
 	}
 	// The disclosure lands BEFORE the value is accepted: a user typing a
@@ -461,7 +521,7 @@ func CredentialsSet(s Streams, projectDir, key string, fileKind bool, layer stri
 		// but the passphrase about to be chosen does not open them, and a
 		// prompt that said only "holds no credentials yet" would be false.
 		if n := orphanCredentialRows(f.cfg.EnvFromHost); n > 0 {
-			fmt.Fprintf(s.Err, "byre: %s\n", credentials.OrphanRowsWarning(n))
+			fmt.Fprintf(s.Err, "byre: %s\n", credentials.OrphanRowsWarning(n, config.CredentialCommand(t.file, "unset KEY")))
 		}
 		wrapped, recipient, err := mintCredentialIdentity(s, t)
 		if err != nil {
@@ -626,14 +686,14 @@ func setCredentialsBlock(doc *tomldoc.Doc, wrapped []byte, recipient string) err
 	return doc.SetKey(credentialsTable, "recipient", strconv.Quote(recipient))
 }
 
-// CredentialsUnset implements `byre credentials unset KEY [--layer]`:
+// CredentialsUnset implements `byre credentials unset KEY [--global|--layer]`:
 // remove the row. The ciphertext goes with it — there is no separate store
 // keeping a value the config no longer names.
-func CredentialsUnset(s Streams, projectDir, key, layer string) error {
+func CredentialsUnset(s Streams, projectDir, key string, global bool, layer string) error {
 	if err := config.ValidateEnvFromHostKey(key); err != nil {
 		return err
 	}
-	t, err := credentialTarget(projectDir, layer)
+	t, err := credentialTarget(projectDir, global, layer)
 	if err != nil {
 		return err
 	}
@@ -663,16 +723,16 @@ func CredentialsUnset(s Streams, projectDir, key, layer string) error {
 	return nil
 }
 
-// CredentialsRekey implements `byre credentials rekey [--layer]`: re-wrap
+// CredentialsRekey implements `byre credentials rekey [--global|--layer]`: re-wrap
 // ONE file's identity under a new passphrase. The identity itself does not
 // rotate, so every value row stays byte-identical — which is what keeps drift
 // comparing credentials as plain bytes. The write itself is writeCredentialRekey,
 // the same core the editor's Rekey rides.
-func CredentialsRekey(s Streams, projectDir, layer string) error {
+func CredentialsRekey(s Streams, projectDir string, global bool, layer string) error {
 	if !s.TTY {
 		return errors.New("credentials rekey needs a terminal for the masked passphrase prompts")
 	}
-	t, err := credentialTarget(projectDir, layer)
+	t, err := credentialTarget(projectDir, global, layer)
 	if err != nil {
 		return err
 	}

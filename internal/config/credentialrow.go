@@ -76,26 +76,48 @@ const ReservedCredentialItem = "manifest"
 //
 // Its remedy is for a credential row that already sits under the key -- a
 // hand-written one, since every byre write path refuses the key first: unset
-// that row and set the value again under another name. A set asks
-// ValidateCredentialSetKey, which knows whether there is a row to unset.
-func ValidateCredentialKey(key string) error {
-	return credentialKeyRefusal(key, CredentialUnsetRemedy(key))
+// that row and set the value again under another name. file is the cascade
+// label of the file carrying the row (CascadeFile.Label), so the unset the
+// remedy names targets that file. A set asks ValidateCredentialSetKey, which
+// knows whether there is a row to unset.
+func ValidateCredentialKey(file, key string) error {
+	return credentialKeyRefusal(key, CredentialUnsetRemedy(file, key))
 }
 
 // CredentialUnsetRemedy is the remedy a refused key carries when a credential
-// row already sits under it.
-func CredentialUnsetRemedy(key string) string {
-	return fmt.Sprintf("rename the row (byre credentials unset %s, then set it under another key)", key)
+// row already sits under it, in the file labelled file.
+func CredentialUnsetRemedy(file, key string) string {
+	return fmt.Sprintf("rename the row (%s, then set it under another key)", CredentialCommand(file, "unset "+key))
 }
 
 // ValidateCredentialSetKey is ValidateCredentialKey for a set: overRow says a
 // credential row already sits under key. Without one there is nothing to
 // unset, so the refusal carries NewCredentialKeyRemedy instead.
-func ValidateCredentialSetKey(key string, overRow bool) error {
+func ValidateCredentialSetKey(file, key string, overRow bool) error {
 	if overRow {
-		return ValidateCredentialKey(key)
+		return ValidateCredentialKey(file, key)
 	}
 	return credentialKeyRefusal(key, NewCredentialKeyRemedy)
+}
+
+// CredentialCommand spells the `byre credentials` command a repair message
+// names for a row in the cascade file labelled file (CascadeFile.Label):
+// "byre credentials " + args, plus the flag that targets that file --
+// --global for the global config, --layer <name> for a layer, nothing for the
+// project config. An unqualified verb acts on the project config, so naming
+// it for a row in another file would remove nothing, or set a project-only
+// shadow while the row stays broken everywhere else.
+//
+// A template carries no flag because no credentials verb can write one.
+func CredentialCommand(file, args string) string {
+	cmd := "byre credentials " + args
+	switch {
+	case file == "default":
+		return cmd + " --global"
+	case strings.HasPrefix(file, "layer:"):
+		return cmd + " --layer " + strings.TrimPrefix(file, "layer:")
+	}
+	return cmd
 }
 
 // NewCredentialKeyRemedy is the remedy a refused key carries when no
@@ -191,12 +213,14 @@ func BashOwnedCredentialPattern() string {
 //
 // Table-agnostic on purpose — the CALLER decides which table the schemes are
 // legal in, which is how [env] keeps accepting "encrypted:…" as a literal.
-func ParseEncryptedRow(key, value string) (EncryptedRow, bool, error) {
+// file is the cascade label of the file carrying the row, which the
+// reserved-key refusal's remedy names (see CredentialCommand).
+func ParseEncryptedRow(file, key, value string) (EncryptedRow, bool, error) {
 	kind, scheme, payload, ok := cutEncryptedScheme(value)
 	if !ok {
 		return EncryptedRow{}, false, nil
 	}
-	if err := ValidateCredentialKey(key); err != nil {
+	if err := ValidateCredentialKey(file, key); err != nil {
 		return EncryptedRow{}, false, err
 	}
 	blob, err := decodeEncryptedPayload(scheme, payload)
@@ -444,7 +468,7 @@ func EncryptedRows(files []CascadeFile) ([]CredentialFile, error) {
 			if winner[k] != i || !DeliversCredential(f.Cfg.EnvFromHost[k], overridden[k]) {
 				continue
 			}
-			row, ok, err := ParseEncryptedRow(k, f.Cfg.EnvFromHost[k])
+			row, ok, err := ParseEncryptedRow(f.Label, k, f.Cfg.EnvFromHost[k])
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", f.attribution(), err)
 			}

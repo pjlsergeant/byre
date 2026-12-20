@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -536,5 +537,31 @@ func TestPresetApplyYesFlagReachesTheCommand(t *testing.T) {
 	err = run(realApp, []string{"preset", "apply", "--yes"}, proj, s)
 	if err == nil || strings.Contains(err.Error(), "preset apply is interactive") || !strings.Contains(err.Error(), "no byre.preset here") {
 		t.Fatalf("--yes must get past the TTY rule to preset discovery, got %v", err)
+	}
+}
+
+// --global and --layer name two different files: usage (exit 2) at the cobra
+// edge, naming both flags, before any verb reads or writes either file.
+func TestCredentialsGlobalAndLayerIsAUsageError(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BYRE_HOME", home)
+	for _, argv := range [][]string{
+		{"credentials", "set", "K", "--global", "--layer", "acme"},
+		{"credentials", "unset", "K", "--layer", "acme", "--global"},
+		{"credentials", "rekey", "--global", "--layer", "acme"},
+	} {
+		s, _ := testStreams()
+		err := run(recorderApp(map[string]string{}), argv, t.TempDir(), s)
+		var uerr usageError
+		if !errors.As(err, &uerr) {
+			t.Errorf("%v: expected usageError (exit 2), got %v", argv, err)
+			continue
+		}
+		if got := string(uerr); !strings.Contains(got, "--global and --layer are different files") {
+			t.Errorf("%v: usage error = %q, want the one-file rule naming both flags", argv, got)
+		}
+	}
+	if entries, err := os.ReadDir(home); err != nil || len(entries) != 0 {
+		t.Fatalf("a usage error must touch no file (home entries %v, err %v)", entries, err)
 	}
 }

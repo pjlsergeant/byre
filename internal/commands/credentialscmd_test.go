@@ -36,7 +36,7 @@ func openCredRow(t *testing.T, path, passphrase, key string) ([]byte, credential
 	if err != nil {
 		t.Fatal(err)
 	}
-	row, isCred, err := config.ParseEncryptedRow(key, cfg.EnvFromHost[key])
+	row, isCred, err := config.ParseEncryptedRow("project", key, cfg.EnvFromHost[key])
 	if err != nil || !isCred {
 		t.Fatalf("%s has no credential row %s: %v", path, key, err)
 	}
@@ -72,7 +72,7 @@ func TestCredentialsSetEnrollsAProjectThatWasNeverDeveloped(t *testing.T) {
 	proj := t.TempDir()
 	passphraseSeam(t, "pw", "pw", "sk-live-fresh") // new passphrase, confirm, value
 	var errBuf bytes.Buffer
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "STRIPE_KEY", false, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "STRIPE_KEY", false, false, ""); err != nil {
 		t.Fatalf("set on an un-bootstrapped project: %v", err)
 	}
 	value, _ := openCredRow(t, projectConfigPath(t, proj), "pw", "STRIPE_KEY")
@@ -98,7 +98,7 @@ func TestCredentialsSetMintsTheIdentityAndWritesTheRow(t *testing.T) {
 	passphraseSeam(t, "pw", "pw", "sk-live-9") // new passphrase, confirm, value
 	var errBuf bytes.Buffer
 	s := ttyStreams(&errBuf)
-	if err := CredentialsSet(s, proj, "STRIPE_KEY", false, ""); err != nil {
+	if err := CredentialsSet(s, proj, "STRIPE_KEY", false, false, ""); err != nil {
 		t.Fatalf("set: %v", err)
 	}
 	if !strings.Contains(errBuf.String(), "minted this file's credentials identity") {
@@ -120,7 +120,7 @@ func TestCredentialsSetMintsTheIdentityAndWritesTheRow(t *testing.T) {
 	// A second set on the same file encrypts to the cleartext recipient,
 	// so nothing asks for the passphrase again.
 	passphraseSeam(t, "tok")
-	if err := CredentialsSet(s, proj, "GH_TOKEN", false, ""); err != nil {
+	if err := CredentialsSet(s, proj, "GH_TOKEN", false, false, ""); err != nil {
 		t.Fatalf("second set: %v", err)
 	}
 	if v, _ := openCredRow(t, path, "pw", "GH_TOKEN"); string(v) != "tok" {
@@ -141,10 +141,10 @@ func TestCredentialsSetFileKind(t *testing.T) {
 	// value, then replace that SAME key through piped stdin. Include bytes
 	// that the terminal input decoder cannot preserve, as well as final LF.
 	passphraseSeam(t, "pw", "pw", "seed")
-	if err := CredentialsSet(tty, proj, "TLS_CERT", true, ""); err != nil {
+	if err := CredentialsSet(tty, proj, "TLS_CERT", true, false, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := CredentialsSet(piped, proj, "TLS_CERT", true, ""); err != nil {
+	if err := CredentialsSet(piped, proj, "TLS_CERT", true, false, ""); err != nil {
 		t.Fatalf("file set: %v", err)
 	}
 	path := projectConfigPath(t, proj)
@@ -166,11 +166,11 @@ func TestCredentialsSetPipedStdinStripsOneNewline(t *testing.T) {
 	_, proj := testPaths(t)
 	var errBuf bytes.Buffer
 	passphraseSeam(t, "pw", "pw", "seed")
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "SEED", false, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "SEED", false, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	piped := Streams{Out: io.Discard, Err: &errBuf, In: strings.NewReader("tok-from-pipe\n"), TTY: false}
-	if err := CredentialsSet(piped, proj, "GH_TOKEN", false, ""); err != nil {
+	if err := CredentialsSet(piped, proj, "GH_TOKEN", false, false, ""); err != nil {
 		t.Fatalf("piped set: %v", err)
 	}
 	if v, _ := openCredRow(t, projectConfigPath(t, proj), "pw", "GH_TOKEN"); string(v) != "tok-from-pipe" {
@@ -183,17 +183,17 @@ func TestCredentialsSetRefusals(t *testing.T) {
 	var errBuf bytes.Buffer
 	s := ttyStreams(&errBuf)
 	// The key is held to the env_from_host rules BEFORE anything is prompted.
-	if err := CredentialsSet(s, proj, "not a var", false, ""); err == nil ||
+	if err := CredentialsSet(s, proj, "not a var", false, false, ""); err == nil ||
 		!strings.Contains(err.Error(), "not a valid environment variable name") || !strings.Contains(err.Error(), "not a var") {
 		t.Fatalf("bad key: %v", err)
 	}
-	if err := CredentialsSet(s, proj, "BYRE_EGRESS", false, ""); err == nil ||
+	if err := CredentialsSet(s, proj, "BYRE_EGRESS", false, false, ""); err == nil ||
 		!strings.Contains(err.Error(), "BYRE_ namespace") {
 		t.Fatalf("reserved key: %v", err)
 	}
 	// The delivery stream's own reserved item name: a legal env var name, so
 	// only this rule keeps a credential off it. Refused before any prompt.
-	if err := CredentialsSet(s, proj, config.ReservedCredentialItem, false, ""); err == nil ||
+	if err := CredentialsSet(s, proj, config.ReservedCredentialItem, false, false, ""); err == nil ||
 		!strings.Contains(err.Error(), "reserved") ||
 		!strings.Contains(err.Error(), config.ReservedCredentialItem) {
 		t.Fatalf("reserved manifest key: %v", err)
@@ -202,29 +202,29 @@ func TestCredentialsSetRefusals(t *testing.T) {
 	// so the key is refused here first, with the reason, before any prompt.
 	// No row sits under the key yet, so there is nothing to unset: the
 	// remedy is another name.
-	if err := CredentialsSet(s, proj, "SECONDS", false, ""); err == nil ||
+	if err := CredentialsSet(s, proj, "SECONDS", false, false, ""); err == nil ||
 		!strings.Contains(err.Error(), "bash owns this name") || !strings.Contains(err.Error(), "SECONDS") ||
 		!strings.Contains(err.Error(), config.NewCredentialKeyRemedy) || strings.Contains(err.Error(), "credentials unset") {
 		t.Fatalf("bash-owned key: %v", err)
 	}
 	// Minting an identity needs a terminal — a passphrase never rides a pipe.
 	nonTTY := Streams{Out: io.Discard, Err: &errBuf, In: strings.NewReader("v\n"), TTY: false}
-	if err := CredentialsSet(nonTTY, proj, "A", false, ""); err == nil || !strings.Contains(err.Error(), "terminal") {
+	if err := CredentialsSet(nonTTY, proj, "A", false, false, ""); err == nil || !strings.Contains(err.Error(), "terminal") {
 		t.Fatalf("non-TTY mint: %v", err)
 	}
 	// Mismatched confirmation and an empty passphrase abort with nothing
 	// written.
 	passphraseSeam(t, "pw", "other")
-	if err := CredentialsSet(s, proj, "A", false, ""); err == nil || !strings.Contains(err.Error(), "do not match") {
+	if err := CredentialsSet(s, proj, "A", false, false, ""); err == nil || !strings.Contains(err.Error(), "do not match") {
 		t.Fatalf("mismatch: %v", err)
 	}
 	passphraseSeam(t, "")
-	if err := CredentialsSet(s, proj, "A", false, ""); err == nil || !strings.Contains(err.Error(), "empty passphrase") {
+	if err := CredentialsSet(s, proj, "A", false, false, ""); err == nil || !strings.Contains(err.Error(), "empty passphrase") {
 		t.Fatalf("empty passphrase: %v", err)
 	}
 	// An empty VALUE is refused too — unset is how a row goes away.
 	passphraseSeam(t, "pw", "pw", "")
-	if err := CredentialsSet(s, proj, "A", false, ""); err == nil || !strings.Contains(err.Error(), "empty value") {
+	if err := CredentialsSet(s, proj, "A", false, false, ""); err == nil || !strings.Contains(err.Error(), "empty value") {
 		t.Fatalf("empty value: %v", err)
 	}
 	if _, err := os.Stat(projectConfigPath(t, proj)); err == nil {
@@ -246,9 +246,9 @@ func TestCredentialsSetBashOwnedKeyOverAPlantedRowNamesUnset(t *testing.T) {
 		t.Fatal(err)
 	}
 	mustWriteFile(t, projectConfigPath(t, proj), []byte("[env_from_host]\nSECONDS = \""+row+"\"\n"), 0o644)
-	err = CredentialsSet(ttyStreams(&errBuf), proj, "SECONDS", false, "")
+	err = CredentialsSet(ttyStreams(&errBuf), proj, "SECONDS", false, false, "")
 	if err == nil || !strings.Contains(err.Error(), "bash owns this name") ||
-		!strings.Contains(err.Error(), config.CredentialUnsetRemedy("SECONDS")) {
+		!strings.Contains(err.Error(), config.CredentialUnsetRemedy("project", "SECONDS")) {
 		t.Fatalf("planted bash-owned row: %v", err)
 	}
 }
@@ -259,20 +259,20 @@ func TestCredentialsSetHoldsEnvValuesToTheirKind(t *testing.T) {
 	_, proj := testPaths(t)
 	var errBuf bytes.Buffer
 	passphraseSeam(t, "pw", "pw", "seed")
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "SEED", false, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "SEED", false, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	nul := Streams{Out: io.Discard, Err: &errBuf, In: strings.NewReader("a\x00b"), TTY: false}
-	if err := CredentialsSet(nul, proj, "A", false, ""); err == nil || !strings.Contains(err.Error(), "NUL") {
+	if err := CredentialsSet(nul, proj, "A", false, false, ""); err == nil || !strings.Contains(err.Error(), "NUL") {
 		t.Fatalf("NUL in an env value: %v", err)
 	}
 	big := Streams{Out: io.Discard, Err: &errBuf, In: strings.NewReader(strings.Repeat("x", credentials.MaxEnvValue+1)), TTY: false}
-	if err := CredentialsSet(big, proj, "A", false, ""); err == nil || !strings.Contains(err.Error(), "cap") {
+	if err := CredentialsSet(big, proj, "A", false, false, ""); err == nil || !strings.Contains(err.Error(), "cap") {
 		t.Fatalf("oversize env value: %v", err)
 	}
 	// The same bytes are legal as a FILE value, up to the larger ceiling.
 	nul2 := Streams{Out: io.Discard, Err: &errBuf, In: strings.NewReader("a\x00b"), TTY: false}
-	if err := CredentialsSet(nul2, proj, "BLOB", true, ""); err != nil {
+	if err := CredentialsSet(nul2, proj, "BLOB", true, false, ""); err != nil {
 		t.Fatalf("NUL in a file value must be fine: %v", err)
 	}
 }
@@ -282,10 +282,10 @@ func TestCredentialsUnsetRemovesTheRowAndItsCiphertext(t *testing.T) {
 	var errBuf bytes.Buffer
 	s := ttyStreams(&errBuf)
 	passphraseSeam(t, "pw", "pw", "v")
-	if err := CredentialsSet(s, proj, "STRIPE_KEY", false, ""); err != nil {
+	if err := CredentialsSet(s, proj, "STRIPE_KEY", false, false, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := CredentialsUnset(s, proj, "STRIPE_KEY", ""); err != nil {
+	if err := CredentialsUnset(s, proj, "STRIPE_KEY", false, ""); err != nil {
 		t.Fatalf("unset: %v", err)
 	}
 	raw, _ := os.ReadFile(projectConfigPath(t, proj))
@@ -299,7 +299,7 @@ func TestCredentialsUnsetRemovesTheRowAndItsCiphertext(t *testing.T) {
 	if !strings.Contains(errBuf.String(), "ciphertext went with the row") {
 		t.Fatalf("the discard must be said out loud: %s", errBuf.String())
 	}
-	if err := CredentialsUnset(s, proj, "STRIPE_KEY", ""); err == nil || !strings.Contains(err.Error(), "no STRIPE_KEY row") {
+	if err := CredentialsUnset(s, proj, "STRIPE_KEY", false, ""); err == nil || !strings.Contains(err.Error(), "no STRIPE_KEY row") {
 		t.Fatalf("second unset: %v", err)
 	}
 }
@@ -317,7 +317,7 @@ func TestCredentialsUnsetRefusesAPlainSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	var errBuf bytes.Buffer
-	err := CredentialsUnset(ttyStreams(&errBuf), proj, "TERM", "")
+	err := CredentialsUnset(ttyStreams(&errBuf), proj, "TERM", false, "")
 	if err == nil || !strings.Contains(err.Error(), "not a credential") || !strings.Contains(err.Error(), "env:TERM") {
 		t.Fatalf("want a refusal naming the rule and the value: %v", err)
 	}
@@ -331,14 +331,14 @@ func TestCredentialsRekeyLeavesValueRowsByteIdentical(t *testing.T) {
 	var errBuf bytes.Buffer
 	s := ttyStreams(&errBuf)
 	passphraseSeam(t, "pw", "pw", "v1")
-	if err := CredentialsSet(s, proj, "A", false, ""); err != nil {
+	if err := CredentialsSet(s, proj, "A", false, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	path := projectConfigPath(t, proj)
 	before, _ := config.ParseFile(path, false)
 
 	passphraseSeam(t, "pw", "new", "new")
-	if err := CredentialsRekey(s, proj, ""); err != nil {
+	if err := CredentialsRekey(s, proj, false, ""); err != nil {
 		t.Fatalf("rekey: %v", err)
 	}
 	after, _ := config.ParseFile(path, false)
@@ -359,13 +359,13 @@ func TestCredentialsRekeyRefusals(t *testing.T) {
 	_, proj := testPaths(t)
 	var errBuf bytes.Buffer
 	// No identity in the file: nothing to rekey.
-	if err := CredentialsRekey(ttyStreams(&errBuf), proj, ""); err == nil ||
+	if err := CredentialsRekey(ttyStreams(&errBuf), proj, false, ""); err == nil ||
 		!strings.Contains(err.Error(), "no credentials identity") {
 		t.Fatalf("rekey without an identity: %v", err)
 	}
 	// A passphrase never rides a pipe.
 	nonTTY := Streams{Out: io.Discard, Err: &errBuf, In: strings.NewReader("pw\n"), TTY: false}
-	if err := CredentialsRekey(nonTTY, proj, ""); err == nil || !strings.Contains(err.Error(), "terminal") {
+	if err := CredentialsRekey(nonTTY, proj, false, ""); err == nil || !strings.Contains(err.Error(), "terminal") {
 		t.Fatalf("non-TTY rekey: %v", err)
 	}
 }
@@ -379,7 +379,7 @@ func TestCredentialWritesCompareAndSwap(t *testing.T) {
 	var errBuf bytes.Buffer
 	s := ttyStreams(&errBuf)
 	passphraseSeam(t, "pw", "pw", "v1")
-	if err := CredentialsSet(s, proj, "A", false, ""); err != nil {
+	if err := CredentialsSet(s, proj, "A", false, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	path := projectConfigPath(t, proj)
@@ -410,7 +410,7 @@ func TestCredentialWritesCompareAndSwap(t *testing.T) {
 		}
 		return "v2", nil
 	}
-	err := CredentialsSet(s, proj, "B", false, "")
+	err := CredentialsSet(s, proj, "B", false, false, "")
 	if !errors.Is(err, ErrCredentialFileChanged) {
 		t.Fatalf("a write over a changed file must be refused: %v", err)
 	}
@@ -463,7 +463,7 @@ func TestCredentialsSetLayerDisclosesTheWriteTarget(t *testing.T) {
 	}
 	var errBuf bytes.Buffer
 	passphraseSeam(t, "pw", "pw", "layer-value")
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "SHARED", false, "acme"); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "SHARED", false, false, "acme"); err != nil {
 		t.Fatalf("layer set: %v", err)
 	}
 	out := errBuf.String()
@@ -479,7 +479,7 @@ func TestCredentialsSetLayerDisclosesTheWriteTarget(t *testing.T) {
 	if strings.Contains(string(raw), "SHARED") {
 		t.Fatalf("the project config must be untouched:\n%s", raw)
 	}
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "X", false, "nosuch"); err == nil ||
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "X", false, false, "nosuch"); err == nil ||
 		!strings.Contains(err.Error(), "does not exist") {
 		t.Fatalf("unknown layer: %v", err)
 	}
@@ -498,7 +498,7 @@ func TestCredentialsList(t *testing.T) {
 	}
 
 	passphraseSeam(t, "pw", "pw", "v")
-	if err := CredentialsSet(s, proj, "STRIPE_KEY", false, ""); err != nil {
+	if err := CredentialsSet(s, proj, "STRIPE_KEY", false, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()
@@ -550,7 +550,7 @@ func TestCredentialsListNamesWhatTakesTheRow(t *testing.T) {
 			if err := config.AtomicWrite(layerPath, ""); err != nil {
 				t.Fatal(err)
 			}
-			if err := CredentialsSet(s, proj, "STRIPE_KEY", false, "acme"); err != nil {
+			if err := CredentialsSet(s, proj, "STRIPE_KEY", false, false, "acme"); err != nil {
 				t.Fatal(err)
 			}
 			if err := config.AtomicWrite(projectConfigPath(t, proj), "extends = \"acme\"\n"+tc.tail); err != nil {
@@ -577,7 +577,7 @@ func TestCredentialsListDoesNotSlanderHealthyRowsWhenOneIsBroken(t *testing.T) {
 	var out, errBuf bytes.Buffer
 	s := Streams{Out: &out, Err: &errBuf, In: strings.NewReader(""), TTY: true}
 	passphraseSeam(t, "pw", "pw", "v")
-	if err := CredentialsSet(s, proj, "STRIPE_KEY", false, ""); err != nil {
+	if err := CredentialsSet(s, proj, "STRIPE_KEY", false, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	// The broken row rides a LAYER, so the project's healthy row is untouched
@@ -639,7 +639,7 @@ func TestCredentialsListUnresolvedAttributesTheNearestRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	passphraseSeam(t, "pw", "pw", "v")
-	if err := CredentialsSet(s, proj, "GH_TOKEN", false, "acme"); err != nil {
+	if err := CredentialsSet(s, proj, "GH_TOKEN", false, false, "acme"); err != nil {
 		t.Fatal(err)
 	}
 	if err := config.AtomicWrite(projectConfigPath(t, proj),
@@ -681,7 +681,7 @@ func TestResolveCarriesTheCascadeCredentialRows(t *testing.T) {
 	paths, proj := testPaths(t)
 	var errBuf bytes.Buffer
 	passphraseSeam(t, "pw", "pw", "sk-live")
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "STRIPE_KEY", false, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "STRIPE_KEY", false, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	rv, err := resolve(paths, proj, io.Discard)
@@ -729,11 +729,11 @@ func TestLayerCredentialWritesTakeTheLayerLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tA, err := credentialTarget(projA, "acme")
+	tA, err := credentialTarget(projA, false, "acme")
 	if err != nil {
 		t.Fatal(err)
 	}
-	tB, err := credentialTarget(projB, "acme")
+	tB, err := credentialTarget(projB, false, "acme")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -745,7 +745,7 @@ func TestLayerCredentialWritesTakeTheLayerLock(t *testing.T) {
 	}
 	// A project target keeps the project lock — sibling worktree sessions
 	// share one store, and that is the contender there.
-	own, err := credentialTarget(projA, "")
+	own, err := credentialTarget(projA, false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -766,7 +766,7 @@ func TestLayerCredentialWritesTakeTheLayerLock(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		if err := CredentialsSet(Streams{Out: io.Discard, Err: &out, In: strings.NewReader(""), TTY: true}, projA, "SHARED", false, "acme"); err != nil {
+		if err := CredentialsSet(Streams{Out: io.Discard, Err: &out, In: strings.NewReader(""), TTY: true}, projA, "SHARED", false, false, "acme"); err != nil {
 			t.Errorf("contended layer set: %v", err)
 		}
 		done.Store(true)
@@ -795,7 +795,7 @@ func TestDockerRunCarriesTheCredentialGate(t *testing.T) {
 	_, proj := testPaths(t)
 	var errBuf bytes.Buffer
 	passphraseSeam(t, "pw", "pw", "sk-live-9")
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "STRIPE_KEY", false, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "STRIPE_KEY", false, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	s, out, runErr := testStreams("", false)
@@ -1221,10 +1221,10 @@ func TestCredentialsSetWarnsAboutRowsWhoseIdentityIsMissing(t *testing.T) {
 	}
 	passphraseSeam(t, "pw", "pw", "sk-live-1")
 	var errBuf bytes.Buffer
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "STRIPE_KEY", false, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "STRIPE_KEY", false, false, ""); err != nil {
 		t.Fatalf("set: %v", err)
 	}
-	if !strings.Contains(errBuf.String(), credentials.OrphanRowsWarning(1)) {
+	if !strings.Contains(errBuf.String(), credentials.OrphanRowsWarning(1, "byre credentials unset KEY")) {
 		t.Fatalf("the mint said nothing about the orphaned row:\n%s", errBuf.String())
 	}
 	if v, _ := openCredRow(t, path, "pw", "STRIPE_KEY"); string(v) != "sk-live-1" {
@@ -1234,7 +1234,7 @@ func TestCredentialsSetWarnsAboutRowsWhoseIdentityIsMissing(t *testing.T) {
 	// not about credentials.
 	errBuf.Reset()
 	passphraseSeam(t, "tok")
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "GH_TOKEN", false, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "GH_TOKEN", false, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(errBuf.String(), "whose identity is missing") {

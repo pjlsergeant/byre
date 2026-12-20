@@ -166,8 +166,8 @@ func unlockCredentials(s Streams, mode CredentialMode, groups []config.Credentia
 	// passphrase prompt.
 	for _, g := range groups {
 		if !g.HasBlock {
-			return nil, fmt.Errorf("credentials: %s carries %d encrypted row(s) (%s) but no [credentials] block — the rows were copied without the identity that opens them. Set one of them here to mint an identity (byre credentials set %s), or remove the rows",
-				credentialAttribution(g), len(g.Rows), rowKeys(g), g.Rows[0].Key)
+			return nil, fmt.Errorf("credentials: %s carries %d encrypted row(s) (%s) but no [credentials] block — the rows were copied without the identity that opens them. Set one of them here to mint an identity (%s), or remove the rows",
+				credentialAttribution(g), len(g.Rows), rowKeys(g), config.CredentialCommand(g.Label, "set "+g.Rows[0].Key))
 		}
 	}
 	fmt.Fprintln(s.Err, credentialPlanLine(groups))
@@ -224,8 +224,8 @@ func unlockOneByPrompt(s Streams, g config.CredentialFile, groups []config.Crede
 // longer opens them, then setting them again (the same "re-set the values under
 // a new identity" the rekey notice speaks of).
 func refuseAfterAttempts(g config.CredentialFile) error {
-	return fmt.Errorf("credentials: wrong passphrase for %s after %d attempts — nothing was launched. `byre credentials rekey` cannot help here: it asks for this same passphrase first. If it is lost these values cannot be recovered — take the rows out (byre credentials unset %s), delete that file's [credentials] block, and set them again under a new identity. To launch without these rows: --credentials=skip",
-		credentialAttribution(g), credPassphraseAttempts, g.Rows[0].Key)
+	return fmt.Errorf("credentials: wrong passphrase for %s after %d attempts — nothing was launched. `byre credentials rekey` cannot help here: it asks for this same passphrase first. If it is lost these values cannot be recovered — take the rows out (%s), delete that file's [credentials] block, and set them again under a new identity. To launch without these rows: --credentials=skip",
+		credentialAttribution(g), credPassphraseAttempts, config.CredentialCommand(g.Label, "unset "+g.Rows[0].Key))
 }
 
 // unlockFromStdin is the non-interactive mode: passphrase lines, each tried

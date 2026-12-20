@@ -35,6 +35,7 @@ import (
 type fakeCredAdmin struct {
 	path       string // the model's file; credModel points this at it
 	disclosure string
+	file       string // the cascade label File reports; "" reads as the project config
 	identity   []byte // nil until the first Set mints one
 	recipient  string
 	passphrase string // as handed to the mint
@@ -59,6 +60,7 @@ func newFakeCredAdmin() *fakeCredAdmin {
 }
 
 func (f *fakeCredAdmin) Disclosure() string            { return f.disclosure }
+func (f *fakeCredAdmin) File() string                  { return f.file }
 func (f *fakeCredAdmin) HasIdentity() (bool, error)    { return f.identity != nil, f.probeErr }
 func (f *fakeCredAdmin) mintedUnder() string           { return f.passphrase }
 func (f *fakeCredAdmin) row(key string) (string, bool) { r, ok := f.rows[key]; return r, ok }
@@ -215,7 +217,7 @@ func (f *fakeCredAdmin) open(t *testing.T, key string, passphrase string) []byte
 	if !ok {
 		t.Fatalf("no row was written for %s", key)
 	}
-	parsed, isCred, err := config.ParseEncryptedRow(key, row)
+	parsed, isCred, err := config.ParseEncryptedRow("project", key, row)
 	if err != nil || !isCred {
 		t.Fatalf("row %q is not a credential row: %v", row, err)
 	}
@@ -559,7 +561,7 @@ func TestCredentialRowRefusesABashOwnedKeyWithTheRemedyThatFits(t *testing.T) {
 	m := credModel(t, admin, map[string]string{"SECONDS": planted})
 	if err := m.validateCredentialKey("SECONDS"); err == nil ||
 		!strings.Contains(err.Error(), "bash owns this name") ||
-		!strings.Contains(err.Error(), config.CredentialUnsetRemedy("SECONDS")) {
+		!strings.Contains(err.Error(), config.CredentialUnsetRemedy("project", "SECONDS")) {
 		t.Fatalf("a planted row's refusal = %v, want the unset remedy", err)
 	}
 	if admin.sets != 0 {

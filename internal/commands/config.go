@@ -118,11 +118,9 @@ func Config(s Streams, projectDir string, global bool, layer string) error {
 	// files belong to no project, so there is no box for them to be about.
 	var livePaths project.Paths
 	var liveProject bool
-	// creds is the editor's credential write path, and it exists for exactly
-	// the files a credentials verb targets: a project config and a named
-	// layer. default.config gets none — `byre credentials` has no --global
-	// either, and an Env screen that offered the kinds there would offer a
-	// door nothing can open.
+	// creds is the editor's credential write path: a project config and a
+	// named layer get one. The --global editor gets none, so its Env screen
+	// offers no credential kinds and shows credential rows read-only.
 	var creds configui.CredentialAdmin
 	switch target {
 	case configui.TargetGlobal:

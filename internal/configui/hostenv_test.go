@@ -1009,7 +1009,7 @@ func TestEnvScreenTreatsUnparsableCredentialRowsAsCredentials(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// The premise: these are exactly the rows a successful parse
 			// misses. If that stops being true this test is testing nothing.
-			if _, ok, err := config.ParseEncryptedRow(tc.key, tc.row); ok || err == nil {
+			if _, ok, err := config.ParseEncryptedRow("project", tc.key, tc.row); ok || err == nil {
 				t.Fatalf("premise gone: %q now parses as a credential row", tc.row)
 			}
 			m := hostEnvModel(t, map[string]string{tc.key: tc.row})
@@ -1049,6 +1049,26 @@ func TestEnvScreenTreatsUnparsableCredentialRowsAsCredentials(t *testing.T) {
 			t.Fatalf("a well-formed credential row must open the form; status: %q", opened.status)
 		}
 	})
+}
+
+// The damaged-row refusal names the unset for the file this editor writes:
+// an unqualified one acts on the project config and leaves this row broken.
+func TestDamagedCredentialRowRemedyNamesTheEditorsFile(t *testing.T) {
+	for _, tc := range []struct{ file, want string }{
+		{"default", "`byre credentials unset STRIPE_KEY --global`"},
+		{"layer:acme", "`byre credentials unset STRIPE_KEY --layer acme`"},
+		{"project", "`byre credentials unset STRIPE_KEY`"},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			m := hostEnvModel(t, map[string]string{"STRIPE_KEY": config.EncryptedScheme + "!!"})
+			admin := newFakeCredAdmin()
+			admin.file = tc.file
+			m.creds = admin
+			if opened := openHostEnvRow(t, m, "STRIPE_KEY"); !strings.Contains(opened.status, tc.want) {
+				t.Fatalf("the refusal must name %s: %q", tc.want, opened.status)
+			}
+		})
+	}
 }
 
 // viewList opens its "— from skills —" heading at the first rowSkill and

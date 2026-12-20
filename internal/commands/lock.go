@@ -78,7 +78,13 @@ func acquireNoting(w io.Writer, path, note string) (*lock.Lock, error) {
 // a project setup lock may take this one inside it; nothing holding this one
 // takes another (the order is stated at config.DefaultLockPath).
 func withDefaultLock(w io.Writer, home string, fn func() error) error {
-	lk, err := acquireNoting(w, config.DefaultLockPath(home), defaultWaitNote)
+	return withLockNoting(w, config.DefaultLockPath(home), defaultWaitNote, fn)
+}
+
+// withLockNoting runs fn while holding the lock at path, printing note on w
+// if it has to wait, and surfaces both fn's error and any unlock error.
+func withLockNoting(w io.Writer, path, note string, fn func() error) error {
+	lk, err := acquireNoting(w, path, note)
 	if err != nil {
 		return err
 	}
