@@ -53,9 +53,9 @@ func (m model) reportSaved() bool {
 	if m.uiWrote {
 		return true
 	}
-	// No savedOnce shortcut here: "unchanged" must be POSITIVELY established
-	// from the endpoints, never assumed: the file can change under the
-	// session by a writer that sets no flag here.
+	// "Unchanged" must be POSITIVELY established from the endpoints, never
+	// assumed: the file can change under the session by a writer that sets
+	// no flag here.
 	raw, err := hostopen.ReadFileBounded(m.filePath, m.followFile, config.MaxConfigBytes)
 	switch {
 	case err == nil && m.openErr == nil:
@@ -139,7 +139,6 @@ func (m model) save() model {
 	m.confirmOverwrite = false
 	m.forceSave = false
 	m.errMsg = ""
-	m.savedOnce = true
 	m.uiWrote = true
 	m.confirmQuit = false
 	m.savedSig = m.sig()

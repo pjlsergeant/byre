@@ -254,7 +254,9 @@ Implications:
   *reference* (the format spec, needed for presets, layer sharing, and
   review) -- never as the instruction in a how-do-i recipe.
 - Every surface that edits a stored config file rides byre's one
-  style-preserving document engine and the same validation (ADR 0044);
+  style-preserving document engine and the same validation (ADR 0044),
+  except the whole-file `ctrl+e` handoff, which publishes the user's own
+  parsed bytes as written (ADR 0044's amendment);
   the editor round-trips untouched any key it does not yet structure,
   so partial coverage never destroys hand-written or flow-written
   config.

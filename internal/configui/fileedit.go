@@ -41,6 +41,9 @@ const (
 	fileEditReloaded = "Reloaded from file"
 	// fileEditNothingWritten says the real file was left alone.
 	fileEditNothingWritten = "nothing was written"
+	// fileEditHeldGone fronts the refusal to reopen a held edit whose file
+	// has disappeared.
+	fileEditHeldGone = "the held edit at"
 	// fileEditReopenEditor is the handoff refusal's remedy: the file moved
 	// under the form, and no copy can start from a baseline that is stale.
 	fileEditReopenEditor = "quit and reopen the editor to load the change"
@@ -56,6 +59,16 @@ func (m *model) keep(path string) {
 // unkeep removes path from the recovery list once byre has removed the file.
 func (m *model) unkeep(path string) {
 	m.kept = slices.DeleteFunc(m.kept, func(p string) bool { return p == path })
+}
+
+// removeCopy deletes a temp file byre made. One that will not go is still on
+// disk, so it stays on (or joins) the recovery list and the caller names it.
+func (m *model) removeCopy(path string) {
+	if err := hostopen.PlainRemove(path, hostopen.ProcessTemp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		m.keep(path)
+		return
+	}
+	m.unkeep(path)
 }
 
 // startFileEdit is ctrl+e on the form. The form must be clean and the file
@@ -75,8 +88,20 @@ func (m model) startFileEdit() (model, tea.Cmd) {
 	}
 	m.errMsg, m.status = "", ""
 	if m.fileEdit != nil {
+		// A held edit that has gone must not be reopened: most editors
+		// create a missing path empty on save, and an empty copy parses, so
+		// byre would publish an empty config over the real one.
+		path := m.fileEdit.path
+		f, _, err := hostopen.OpenRegular(path, true)
+		if err != nil {
+			m.fileEdit = nil
+			m.unkeep(path)
+			m.errMsg = fmt.Sprintf("%s %s is gone (%v); nothing was opened -- ctrl+e again starts a fresh copy of the file", fileEditHeldGone, path, err)
+			return m, nil
+		}
+		f.Close()
 		m.fileEditOpen = true
-		return m, openEditor(m.fileEdit.path, m.editorRoots)
+		return m, openEditor(path, m.editorRoots)
 	}
 	f, err := hostopen.PlainCreateTemp("", "byre-config-*.toml", hostopen.ProcessTemp)
 	if err != nil {
@@ -86,12 +111,12 @@ func (m model) startFileEdit() (model, tea.Cmd) {
 	// A file that does not exist yet gives an empty copy.
 	if _, err := f.Write(m.saveBase); err != nil {
 		f.Close()
-		hostopen.PlainRemove(f.Name(), hostopen.ByreCreated)
+		m.removeCopy(f.Name())
 		m.errMsg = err.Error()
 		return m, nil
 	}
 	if err := f.Close(); err != nil {
-		hostopen.PlainRemove(f.Name(), hostopen.ByreCreated)
+		m.removeCopy(f.Name())
 		m.errMsg = err.Error()
 		return m, nil
 	}
@@ -126,8 +151,7 @@ func (m model) onFileEditorClosed(editorErr error) model {
 		return m
 	}
 	if bytes.Equal(b, fc.snap) {
-		hostopen.PlainRemove(fc.path, hostopen.ByreCreated)
-		m.unkeep(fc.path)
+		m.removeCopy(fc.path)
 		m.errMsg = editorNote
 		m.status = fileEditNoChange
 		return m
@@ -181,12 +205,10 @@ func (m model) onFileEditorClosed(editorErr error) model {
 	// and its unlock error combined.
 	switch {
 	case published:
-		hostopen.PlainRemove(fc.path, hostopen.ByreCreated)
-		m.unkeep(fc.path)
+		m.removeCopy(fc.path)
 		// One source for form and baseline: the bytes byre just published.
 		m = m.loadConfig(cfg)
 		m.saveBase, m.saveBaseErr = b, nil
-		m.savedOnce = true
 		m.confirmOverwrite, m.forceSave = false, false
 		m.errMsg = ""
 		if gerr != nil {
@@ -201,6 +223,10 @@ func (m model) onFileEditorClosed(editorErr error) model {
 			err = fmt.Errorf("%w (reading it: %v)", err, readErr)
 		}
 		m.errMsg = err.Error()
+		// The guard joins its unlock error to the callback's ErrDrift.
+		if gerr != nil && gerr != ErrDrift {
+			m.errMsg += "; the lock reported: " + gerr.Error()
+		}
 		return m
 	case publishErr != nil:
 		// The publish may have landed its rename before reporting the error,

@@ -323,7 +323,6 @@ func (m model) writeCredential(p pendingCredential, passphrase string) model {
 	// and a concurrent writer's bytes would become this session's baseline
 	// without ever being in its buffer.
 	m.saveBase, m.saveBaseErr = res.File, nil
-	m.savedOnce = true
 	// A successful Set always leaves the file with an identity (minted or
 	// already there), so the Env list's rekey surface can appear without
 	// another probe.
@@ -674,7 +673,6 @@ func (m model) writeRekey(current, newPw string) model {
 	// the next ^s sees this write as another session's drift. The bytes
 	// come from the write itself, taken under its lock.
 	m.saveBase, m.saveBaseErr = res.File, nil
-	m.savedOnce = true
 	if clean {
 		// A buffer that was clean stays clean: the [credentials] block is
 		// not part of the buffer's rows, so the sig is unaffected, but the

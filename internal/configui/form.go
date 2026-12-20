@@ -325,9 +325,8 @@ type model struct {
 	dfPre   string // dockerfile_pre lines
 	dfPost  string // dockerfile_post lines
 
-	savedSig  string
-	savedOnce bool // byre wrote the file at some point (ctrl+s, a published ctrl+e copy, a credential write)
-	uiWrote   bool // a ctrl+s save landed — reportSaved is unconditionally true then
+	savedSig string
+	uiWrote  bool // a ctrl+s save landed — reportSaved is unconditionally true then
 
 	// openRaw/openErr snapshot filePath as the editor OPENED (Err non-nil =
 	// absent); reportSaved compares the quit-time file against it so an

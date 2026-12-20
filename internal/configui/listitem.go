@@ -2046,9 +2046,10 @@ func (m model) viewItem() string {
 		// Inline prose is edited only in the user's editor; the help line
 		// names it the way every screen that opens $EDITOR does.
 		hint = helpLine("tab", "next", "←/→", strings.ToLower(m.itemModeLabel), "^e", "$EDITOR", "enter", "accept", "^s", "save", "esc", "cancel")
-	case m.listField == fEnv && m.itemMode == schemeValue:
+	case m.envValueEditable():
 		// The literal's value field opens the user's editor, named as on
-		// every screen that does.
+		// every screen that does; only while that field has focus, where
+		// the key acts.
 		hint = helpLine("tab", "next", "←/→", strings.ToLower(m.itemModeLabel), "^e", "$EDITOR", "enter", "accept", "^s", "save", "esc", "cancel")
 	case m.listField == fMounts:
 		hint = helpLine("tab", "next", "→", "accept suggestion", "←/→", "mode", "enter", "accept", "^s", "save", "esc", "cancel")

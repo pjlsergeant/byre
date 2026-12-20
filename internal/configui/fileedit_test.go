@@ -141,8 +141,8 @@ func TestFileEditPublishes(t *testing.T) {
 	if exists(cp) || len(m.kept) != 0 || m.fileEdit != nil {
 		t.Fatalf("published copy must be removed: exists=%v kept=%v", exists(cp), m.kept)
 	}
-	if m.status != fileEditReloaded || m.errMsg != "" || !m.savedOnce {
-		t.Fatalf("status=%q err=%q savedOnce=%v", m.status, m.errMsg, m.savedOnce)
+	if m.status != fileEditReloaded || m.errMsg != "" || !m.reportSaved() {
+		t.Fatalf("status=%q err=%q reportSaved=%v", m.status, m.errMsg, m.reportSaved())
 	}
 	if m.dirty() {
 		t.Fatal("a published copy must leave the form clean")
@@ -675,5 +675,87 @@ func TestRunHandsKeptCopiesToTheCaller(t *testing.T) {
 		if b, _ := os.ReadFile(p); !bytes.Equal(b, []byte(fileEdited)) {
 			t.Fatalf("kept copy %s lost the edit: %q", p, b)
 		}
+	}
+}
+
+// A held edit whose copy has vanished is not reopened: an editor would
+// create the path empty on save, and byre would publish that empty file.
+// ctrl+e drops the held edit and opens nothing.
+func TestFileEditVanishedPendingCopyIsNotReopened(t *testing.T) {
+	m, path := fileEditModel(t, fileOrig, false)
+	m = openFileEdit(t, m)
+	cp := m.fileEdit.path
+	m = closeFileEdit(t, m, ptr("base = \n"), nil)
+	if m.fileEdit == nil {
+		t.Fatal("setup: the parse failure must leave the copy pending")
+	}
+	if err := os.Remove(cp); err != nil {
+		t.Fatal(err)
+	}
+	mm, cmd := m.updateForm(tea.KeyMsg{Type: tea.KeyCtrlE})
+	m = mm.(model)
+	if cmd != nil || m.fileEditOpen {
+		t.Fatal("a vanished held edit must not be handed to $EDITOR")
+	}
+	if m.fileEdit != nil || slices.Contains(m.kept, cp) {
+		t.Fatalf("the held edit must be dropped: pending=%v kept=%v", m.fileEdit, m.kept)
+	}
+	if !strings.Contains(m.errMsg, fileEditHeldGone+" "+cp) {
+		t.Fatalf("errMsg = %q", m.errMsg)
+	}
+	assertUntouched(t, m, path, fileOrig)
+	// The next ctrl+e starts a fresh copy of the file.
+	m = openFileEdit(t, m)
+	if m.fileEdit.path == cp {
+		t.Fatal("the next ctrl+e must start a fresh copy")
+	}
+	if got, _ := fileBytes(t, m.fileEdit.path); got != fileOrig {
+		t.Fatalf("fresh copy = %q", got)
+	}
+	os.Remove(m.fileEdit.path)
+}
+
+// The moved-file row carries the guard's own error too: an unlock failure
+// joined to the drift is shown, not dropped.
+func TestFileEditMovedRowShowsTheUnlockError(t *testing.T) {
+	m, path := fileEditModel(t, fileOrig, false)
+	m.guard = func(f func() error) error { return errors.Join(f(), errors.New("unlock failed")) }
+	m = openFileEdit(t, m)
+	cp := m.fileEdit.path
+	t.Cleanup(func() { os.Remove(cp) })
+	if err := os.WriteFile(path, []byte(fileOther), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m = closeFileEdit(t, m, ptr(fileEdited), nil)
+	if !strings.Contains(m.errMsg, ErrDrift.Error()) || !strings.Contains(m.errMsg, "unlock failed") {
+		t.Fatalf("errMsg = %q", m.errMsg)
+	}
+}
+
+// A copy byre cannot remove is still on disk, so it goes on the recovery
+// list instead of vanishing from the report. The temp directory is made
+// read-only after the copy is created, so the removal fails.
+func TestFileEditUnremovableCopyIsKept(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	m, _ := fileEditModel(t, fileOrig, false)
+	m = openFileEdit(t, m)
+	cp := m.fileEdit.path
+	if filepath.Dir(cp) != tmp {
+		t.Fatalf("setup: copy made in %s, not TMPDIR", cp)
+	}
+	if err := os.Chmod(tmp, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(tmp, 0o700) })
+	m = closeFileEdit(t, m, nil, nil) // no change: byre removes the copy
+	if m.status != fileEditNoChange {
+		t.Fatalf("setup: status %q", m.status)
+	}
+	if !exists(cp) || !slices.Contains(m.kept, cp) {
+		t.Fatalf("an unremovable copy must stay listed: exists=%v kept=%v", exists(cp), m.kept)
 	}
 }

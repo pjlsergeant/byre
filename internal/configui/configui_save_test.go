@@ -141,7 +141,7 @@ func TestPrepareRunsBeforeSaveWrites(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("prepare ran %d times, want 1", calls)
 	}
-	if !m.savedOnce {
+	if !m.uiWrote {
 		t.Fatalf("save failed: %q", m.errMsg)
 	}
 	if _, err := os.Stat(path); err != nil {
@@ -156,7 +156,7 @@ func TestPrepareErrorBlocksSave(t *testing.T) {
 	m.prepare = func() error { return fmt.Errorf("cannot enroll") }
 
 	m = m.save()
-	if m.savedOnce {
+	if m.uiWrote {
 		t.Fatal("a failed prepare must block the save")
 	}
 	if !strings.Contains(m.errMsg, "cannot enroll") {
@@ -183,7 +183,7 @@ func TestSaveValidationFailureSkipsPrepare(t *testing.T) {
 	calls := 0
 	m.prepare = func() error { calls++; return nil }
 	m = m.save()
-	if m.savedOnce {
+	if m.uiWrote {
 		t.Fatal("an invalid layer must not save")
 	}
 	if calls != 0 {
@@ -584,10 +584,9 @@ func TestReportSavedUnreadableEdgesDegradeCoarse(t *testing.T) {
 	}
 	m := newModel("t", path, config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
 
-	// Open-time read failed for a non-absence reason; editor writes landed.
-	// The net comparison is untrustworthy — report written, never "unchanged".
+	// Open-time read failed for a non-absence reason. The net comparison is
+	// untrustworthy — report written, never "unchanged".
 	m.openRaw, m.openErr = nil, errors.New("permission denied")
-	m.savedOnce = true
 	if !m.reportSaved() {
 		t.Fatal("an unreadable open endpoint must degrade to reporting written")
 	}

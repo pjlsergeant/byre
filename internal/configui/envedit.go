@@ -25,6 +25,8 @@ const (
 	envEditCannotKeep = "the value holds characters this field cannot keep"
 	// envEditKeptNote precedes the temp file's path wherever it is kept.
 	envEditKeptNote = "the edited value is kept at "
+	// envEditGone reports a temp file that disappeared while $EDITOR had it.
+	envEditGone = "the temp file given to $EDITOR was deleted; the field is unchanged"
 )
 
 // envValueEditable reports whether ctrl+e opens $EDITOR on the item editor's
@@ -43,12 +45,12 @@ func (m model) startEnvEdit() (model, tea.Cmd) {
 	}
 	if _, err := f.WriteString(m.inputs[1].Value() + "\n"); err != nil {
 		f.Close()
-		hostopen.PlainRemove(f.Name(), hostopen.ByreCreated)
+		m.removeCopy(f.Name())
 		m.itemErr = err.Error()
 		return m, nil
 	}
 	if err := f.Close(); err != nil {
-		hostopen.PlainRemove(f.Name(), hostopen.ByreCreated)
+		m.removeCopy(f.Name())
 		m.itemErr = err.Error()
 		return m, nil
 	}
@@ -71,13 +73,20 @@ func (m model) onEnvEditorClosed(editorErr error) model {
 		m.itemErr = fmt.Sprintf("%s; the field is unchanged; %s%s", why, envEditKeptNote, path)
 		return m
 	}
+	editorNote := ""
 	if editorErr != nil {
-		return kept("$EDITOR: " + editorErr.Error())
+		editorNote = "$EDITOR: " + editorErr.Error()
 	}
+	// Read before judging the $EDITOR error: a file that is gone is never
+	// named as kept.
 	b, rerr := hostopen.ReadFileBounded(path, true, config.MaxConfigBytes)
 	if errors.Is(rerr, fs.ErrNotExist) {
-		m.itemErr = "the temp file given to $EDITOR was deleted; the field is unchanged"
+		m.unkeep(path)
+		m.itemErr = joinNotes(editorNote, envEditGone)
 		return m
+	}
+	if editorErr != nil {
+		return kept(editorNote)
 	}
 	if rerr != nil {
 		return kept(rerr.Error())
@@ -89,7 +98,7 @@ func (m model) onEnvEditorClosed(editorErr error) model {
 		m.inputs[1].SetValue(prev)
 		return kept(envEditCannotKeep)
 	}
-	hostopen.PlainRemove(path, hostopen.ByreCreated)
 	m.itemErr = ""
+	m.removeCopy(path)
 	return m
 }

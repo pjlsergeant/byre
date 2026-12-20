@@ -298,7 +298,7 @@ func TestRawTextFieldEditRoundTrip(t *testing.T) {
 	if out := m.assemble(); len(out.RunArgs) != 2 || out.RunArgs[0] != "--cap-add=NET_ADMIN" {
 		t.Fatalf("run_args not applied: %v", out.RunArgs)
 	}
-	if !m.savedOnce || m.dirty() {
+	if !m.uiWrote || m.dirty() {
 		t.Fatalf("ctrl+s should have saved the accepted buffer: err=%q", m.errMsg)
 	}
 	// esc discards an edit — dockerfile_pre stays the original verbatim.
@@ -537,7 +537,7 @@ func TestCtrlSSavesFromSubScreens(t *testing.T) {
 	if m.mode != modeSkills {
 		t.Fatalf("ctrl+s should save in place, not leave the skills screen (mode=%v)", m.mode)
 	}
-	if !m.savedOnce || m.dirty() {
+	if !m.uiWrote || m.dirty() {
 		t.Fatalf("ctrl+s on the skills screen should have saved: err=%q", m.errMsg)
 	}
 	if back, err := config.ParseFile(path, true); err != nil || len(back.Skills) != 1 || back.Skills[0] != "devlog" {

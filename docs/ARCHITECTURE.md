@@ -400,9 +400,11 @@ deferred setup, then under the lock that owns the file re-reads it and
 publishes the copy's bytes only if the file is still the snapshot --
 the editor's save path, minus the reconcile (ADR 0044's amendment). The
 published bytes become the form and its drift baseline at once. Any
-other outcome leaves the file, the form and the baseline as they were;
-a copy byre did not apply stays on disk and `byre config` names its path
-at exit. An `[env]` value's `ctrl+e` is the same shape at field size: a
+other outcome leaves the form and the baseline as they were, and the
+file too -- except a publish that reports an error, where the rename
+may have landed and the file's state is unknown (the next save or
+`ctrl+e` then meets the moved-file check). A copy byre did not apply
+stays on disk and `byre config` names its path at exit. An `[env]` value's `ctrl+e` is the same shape at field size: a
 temp file whose contents come back into the field only if the
 single-line field holds them exactly.
 

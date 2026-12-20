@@ -130,7 +130,7 @@ func TestEditedDockerfileBlockKeepsItsShape(t *testing.T) {
 	if got := m.assemble().DockerfilePost; !reflect.DeepEqual(got, body) {
 		t.Fatalf("dockerfile_post = %q, want %q", got, body)
 	}
-	if m.errMsg != "" || !m.savedOnce {
+	if m.errMsg != "" || !m.uiWrote {
 		t.Fatalf("save failed: %q", m.errMsg)
 	}
 	disk, err := config.ParseFile(m.filePath, false)
@@ -163,6 +163,8 @@ func TestEditorKeyIsNamedAlikeEverywhere(t *testing.T) {
 	me := m
 	me.listField = fEnv
 	me = me.startItem(-1)
+	keyFocused := me.viewItem()
+	me.focusItem(2) // the Value field: the only place ^e acts on this screen
 	screens := map[string]string{
 		"form":              m.View(),
 		"context prose":     mc.viewItem(),
@@ -180,6 +182,11 @@ func TestEditorKeyIsNamedAlikeEverywhere(t *testing.T) {
 		if !strings.Contains(last, "^e") || !strings.Contains(last, want) {
 			t.Errorf("%s: no \"^e %s\" in its help:\n%s", name, want, v)
 		}
+	}
+	// With the Key field focused ^e does nothing, so the help line must not
+	// offer it.
+	if strings.Contains(keyFocused, want) {
+		t.Errorf("env key field: help offers ^e where it does nothing:\n%s", keyFocused)
 	}
 }
 

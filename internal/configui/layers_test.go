@@ -196,7 +196,7 @@ func TestLayerEditorRefusesToSaveTemplate(t *testing.T) {
 	if m.errMsg == "" || !strings.Contains(m.errMsg, "template is not allowed in a layer file") {
 		t.Fatalf("save must refuse a template key in a layer, got errMsg=%q", m.errMsg)
 	}
-	if m.savedOnce {
+	if m.uiWrote {
 		t.Error("nothing may have been written")
 	}
 	b, err := os.ReadFile(path)

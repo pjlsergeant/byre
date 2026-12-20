@@ -271,3 +271,24 @@ func TestEditorCloseRoutesToItsOwnHandoff(t *testing.T) {
 		t.Fatalf("Dockerfile close: mode=%v %q", got.mode, got.textBuffer())
 	}
 }
+
+// A temp file that vanished while $EDITOR had it is never named as kept,
+// even when $EDITOR also exited with an error; the error still shows.
+func TestEnvValueEditorDeletedFileAndEditorError(t *testing.T) {
+	m := envItemModel(t, "orig")
+	m = openEnvEdit(t, m)
+	cp := m.envEditPath
+	if err := os.Remove(cp); err != nil {
+		t.Fatal(err)
+	}
+	m = closeEnvEdit(t, m, nil, errors.New("exit status 4"))
+	if slices.Contains(m.kept, cp) || strings.Contains(m.itemErr, envEditKeptNote) {
+		t.Fatalf("a missing file must not be named as kept: kept=%v err=%q", m.kept, m.itemErr)
+	}
+	if !strings.Contains(m.itemErr, "exit status 4") || !strings.Contains(m.itemErr, envEditGone) {
+		t.Fatalf("itemErr = %q", m.itemErr)
+	}
+	if m.inputs[1].Value() != "orig" {
+		t.Fatalf("field = %q", m.inputs[1].Value())
+	}
+}
