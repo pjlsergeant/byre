@@ -292,3 +292,22 @@ func TestEnvValueEditorDeletedFileAndEditorError(t *testing.T) {
 		t.Fatalf("field = %q", m.inputs[1].Value())
 	}
 }
+
+// An $EDITOR error and an unreadable or over-size file are both reported, and
+// the file is kept and named.
+func TestEnvValueEditorErrorAndReadFailureBothShow(t *testing.T) {
+	m := envItemModel(t, "orig")
+	m = openEnvEdit(t, m)
+	cp := m.envEditPath
+	t.Cleanup(func() { os.Remove(cp) })
+	if err := os.WriteFile(cp, []byte(strings.Repeat("x", config.MaxConfigBytes+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m = closeEnvEdit(t, m, nil, errors.New("exit status 5"))
+	if !strings.Contains(m.itemErr, "exit status 5") || !strings.Contains(m.itemErr, "limit") || !strings.Contains(m.itemErr, envEditKeptNote+cp) {
+		t.Fatalf("itemErr = %q", m.itemErr)
+	}
+	if !slices.Contains(m.kept, cp) || m.inputs[1].Value() != "orig" {
+		t.Fatalf("kept=%v field=%q", m.kept, m.inputs[1].Value())
+	}
+}

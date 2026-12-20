@@ -86,7 +86,7 @@ printf 'base = "debian:13"\n' > "$1"`)
 	copyPath := handedPath(t, log)
 	t.Cleanup(func() { os.Remove(copyPath) })
 	// The pane wraps long lines; the file name alone is the assertion.
-	if final := s.CaptureNow(); !strings.Contains(final, "did not apply") || !strings.Contains(final, filepath.Base(copyPath)) {
+	if final := s.CaptureNow(); !strings.Contains(final, "did not apply or could not remove") || !strings.Contains(final, filepath.Base(copyPath)) {
 		t.Fatalf("exit line must name the kept copy %s:\n%s", copyPath, final)
 	}
 	if kept, err := os.ReadFile(copyPath); err != nil || !strings.Contains(string(kept), "debian:13") {

@@ -727,8 +727,99 @@ func TestFileEditMovedRowShowsTheUnlockError(t *testing.T) {
 		t.Fatal(err)
 	}
 	m = closeFileEdit(t, m, ptr(fileEdited), nil)
-	if !strings.Contains(m.errMsg, ErrDrift.Error()) || !strings.Contains(m.errMsg, "unlock failed") {
+	if !strings.Contains(m.errMsg, fileEditLockReported+"unlock failed") || strings.Count(m.errMsg, ErrDrift.Error()) != 1 {
+		t.Fatalf("errMsg must carry the unlock error and the drift once: %q", m.errMsg)
+	}
+}
+
+// productionGuard has the shape of the real guards: the callback's error
+// joined with a release that reported nothing.
+func productionGuard(f func() error) error { return errors.Join(f(), nil) }
+
+// With a guard shaped like production and a clean release, no row repeats
+// the callback's own error as the lock's.
+func TestFileEditProductionGuardAddsNoLockClause(t *testing.T) {
+	t.Run("moved", func(t *testing.T) {
+		m, path := fileEditModel(t, fileOrig, false)
+		m.guard = productionGuard
+		m = openFileEdit(t, m)
+		cp := m.fileEdit.path
+		t.Cleanup(func() { os.Remove(cp) })
+		if err := os.WriteFile(path, []byte(fileOther), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		m = closeFileEdit(t, m, ptr(fileEdited), nil)
+		if strings.Contains(m.errMsg, fileEditLockReported) || strings.Count(m.errMsg, ErrDrift.Error()) != 1 {
+			t.Fatalf("errMsg = %q", m.errMsg)
+		}
+	})
+	t.Run("published", func(t *testing.T) {
+		m, _ := fileEditModel(t, fileOrig, false)
+		m.guard = productionGuard
+		m = openFileEdit(t, m)
+		m = closeFileEdit(t, m, ptr(fileEdited), nil)
+		if m.errMsg != "" || m.status != fileEditReloaded {
+			t.Fatalf("errMsg=%q status=%q", m.errMsg, m.status)
+		}
+	})
+	t.Run("publish error", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "gone", "byre.config")
+		m := newModel("t", path, config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
+		m.guard = productionGuard
+		m = openFileEdit(t, m)
+		cp := m.fileEdit.path
+		t.Cleanup(func() { os.Remove(cp) })
+		m = closeFileEdit(t, m, ptr(fileEdited), nil)
+		if !strings.Contains(m.errMsg, "writing the edit failed") || strings.Contains(m.errMsg, fileEditLockReported) {
+			t.Fatalf("errMsg = %q", m.errMsg)
+		}
+	})
+}
+
+// A held copy that is still on disk but cannot be opened stays held and
+// listed; nothing is launched.
+func TestFileEditUnopenableHeldCopyStaysHeld(t *testing.T) {
+	m, _ := fileEditModel(t, fileOrig, false)
+	m = openFileEdit(t, m)
+	cp := m.fileEdit.path
+	t.Cleanup(func() { os.RemoveAll(cp) })
+	m = closeFileEdit(t, m, ptr("base = \n"), nil)
+	if err := os.Remove(cp); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(cp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mm, cmd := m.updateForm(tea.KeyMsg{Type: tea.KeyCtrlE})
+	m = mm.(model)
+	if cmd != nil || m.fileEditOpen {
+		t.Fatal("an unopenable held copy must not be handed to $EDITOR")
+	}
+	if m.fileEdit == nil || m.fileEdit.path != cp || !slices.Contains(m.kept, cp) {
+		t.Fatalf("still held and listed: pending=%v kept=%v", m.fileEdit, m.kept)
+	}
+	if !strings.Contains(m.errMsg, "could not be opened") || strings.Contains(m.errMsg, "is gone") {
 		t.Fatalf("errMsg = %q", m.errMsg)
+	}
+}
+
+// A vanished held copy is dropped even when the real file has also moved
+// and the handoff itself is refused.
+func TestFileEditVanishedHeldCopyDroppedWhenTheFileMoved(t *testing.T) {
+	m, path := fileEditModel(t, fileOrig, false)
+	m = openFileEdit(t, m)
+	cp := m.fileEdit.path
+	m = closeFileEdit(t, m, ptr("base = \n"), nil)
+	if err := os.Remove(cp); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(fileOther), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mm, cmd := m.updateForm(tea.KeyMsg{Type: tea.KeyCtrlE})
+	m = mm.(model)
+	if cmd != nil || m.fileEdit != nil || slices.Contains(m.kept, cp) {
+		t.Fatalf("a dead path must not stay held or listed: cmd=%v pending=%v kept=%v", cmd != nil, m.fileEdit, m.kept)
 	}
 }
 

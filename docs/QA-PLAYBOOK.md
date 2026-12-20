@@ -403,10 +403,11 @@ inherited agent is what develop gets.
 4. `^e`, add `apt = ["jq"]`, :wq → "Reloaded from file", the Packages
    row shows jq, the store config carries it. `^q` → "byre: wrote …".
 5. Moved file: `^e`, and before :wq open a second `byre config` on the
-   same project in another terminal, change any row, `^s`, quit it. :wq → banner says the file changed on disk, "nothing was
-   written" and names the copy; the other writer's change is still in
-   the file. `^q` → a "did not apply is kept at <path>" line naming the
-   copy; the copy holds your edit.
+   same project in another terminal, change any row, `^s`, quit it.
+   :wq → banner says the file changed on disk, "nothing was written"
+   and names the copy; the other writer's change is still in the file.
+   `^q` → a "did not apply or could not remove is at <path>" line
+   naming the copy; the copy holds your edit.
 6. Env value: Env vars → a (add) → key → Down → `^e` → vi on a
    `byre-env-*.txt` file holding the value. Write `hello`, :wq → the
    Value field shows `hello`, unsaved until Enter. `^e` again, add a

@@ -85,11 +85,11 @@ func (m model) onEnvEditorClosed(editorErr error) model {
 		m.itemErr = joinNotes(editorNote, envEditGone)
 		return m
 	}
+	if rerr != nil {
+		return kept(joinNotes(editorNote, rerr.Error()))
+	}
 	if editorErr != nil {
 		return kept(editorNote)
-	}
-	if rerr != nil {
-		return kept(rerr.Error())
 	}
 	v := strings.TrimSuffix(string(b), "\n")
 	prev := m.inputs[1].Value()

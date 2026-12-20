@@ -31,10 +31,11 @@ type Result struct {
 	// bytes (false = the file ends as it began -- untouched, or edited and
 	// restored -- see reportSaved).
 	Saved bool
-	// Kept names the temp files byre left on disk because their content was
-	// not applied (a ctrl+e copy that was refused or could not be published,
-	// an $EDITOR value the field could not hold). The caller prints one line
-	// per path so the hand edit can be recovered.
+	// Kept names the files from $EDITOR that byre left on disk: ones it did
+	// not apply (a ctrl+e copy that was refused or could not be published,
+	// an $EDITOR value the field could not hold) and ones it could not
+	// remove. The caller prints one line per path so nothing on disk goes
+	// unnamed.
 	Kept []string
 }
 

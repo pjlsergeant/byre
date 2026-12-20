@@ -403,10 +403,11 @@ published bytes become the form and its drift baseline at once. Any
 other outcome leaves the form and the baseline as they were, and the
 file too -- except a publish that reports an error, where the rename
 may have landed and the file's state is unknown (the next save or
-`ctrl+e` then meets the moved-file check). A copy byre did not apply
-stays on disk and `byre config` names its path at exit. An `[env]` value's `ctrl+e` is the same shape at field size: a
-temp file whose contents come back into the field only if the
-single-line field holds them exactly.
+`ctrl+e` then meets the moved-file check). A file from `$EDITOR` that
+byre did not apply, or could not remove, stays on disk and `byre
+config` names its path at exit. An `[env]` value's `ctrl+e` is the
+same shape at field size: a temp file whose contents come back into
+the field only if the single-line field holds them exactly.
 
 Raw blocks are symmetric across both layers byre controls
 (PRINCIPLES.md #3):

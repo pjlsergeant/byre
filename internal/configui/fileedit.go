@@ -44,6 +44,8 @@ const (
 	// fileEditHeldGone fronts the refusal to reopen a held edit whose file
 	// has disappeared.
 	fileEditHeldGone = "the held edit at"
+	// fileEditLockReported fronts an error the lock itself reported.
+	fileEditLockReported = "the lock reported: "
 	// fileEditReopenEditor is the handoff refusal's remedy: the file moved
 	// under the form, and no copy can start from a baseline that is stale.
 	fileEditReopenEditor = "quit and reopen the editor to load the change"
@@ -79,29 +81,38 @@ func (m model) startFileEdit() (model, tea.Cmd) {
 		m.errMsg = "save (ctrl+s) or discard changes before editing the file in $EDITOR"
 		return m, nil
 	}
-	// dirty() compares form signatures only; the disk is checked here.
-	raw, rerr := hostopen.ReadFileBounded(m.filePath, m.followFile, config.MaxConfigBytes)
-	if !sameFileState(raw, rerr, m.saveBase, m.saveBaseErr) {
-		m.errMsg = fmt.Sprintf("%v -- %s", ErrDrift, fileEditReopenEditor)
-		m.status = ""
-		return m, nil
-	}
-	m.errMsg, m.status = "", ""
+	m.status = ""
+	// The held copy is checked first, so a vanished one is dropped even
+	// when the real file has moved too and the handoff is refused below.
 	if m.fileEdit != nil {
 		// A held edit that has gone must not be reopened: most editors
 		// create a missing path empty on save, and an empty copy parses, so
 		// byre would publish an empty config over the real one.
 		path := m.fileEdit.path
 		f, _, err := hostopen.OpenRegular(path, true)
-		if err != nil {
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
 			m.fileEdit = nil
 			m.unkeep(path)
-			m.errMsg = fmt.Sprintf("%s %s is gone (%v); nothing was opened -- ctrl+e again starts a fresh copy of the file", fileEditHeldGone, path, err)
+			m.errMsg = fmt.Sprintf("%s %s is gone; nothing was opened -- ctrl+e again starts a fresh copy of the file", fileEditHeldGone, path)
+			return m, nil
+		case err != nil:
+			// Still on disk, so still the user's edit: held and listed.
+			m.errMsg = fmt.Sprintf("%s %s could not be opened (%v); nothing was opened", fileEditHeldGone, path, err)
 			return m, nil
 		}
 		f.Close()
+	}
+	// dirty() compares form signatures only; the disk is checked here.
+	raw, rerr := hostopen.ReadFileBounded(m.filePath, m.followFile, config.MaxConfigBytes)
+	if !sameFileState(raw, rerr, m.saveBase, m.saveBaseErr) {
+		m.errMsg = fmt.Sprintf("%v -- %s", ErrDrift, fileEditReopenEditor)
+		return m, nil
+	}
+	m.errMsg = ""
+	if m.fileEdit != nil {
 		m.fileEditOpen = true
-		return m, openEditor(path, m.editorRoots)
+		return m, openEditor(m.fileEdit.path, m.editorRoots)
 	}
 	f, err := hostopen.PlainCreateTemp("", "byre-config-*.toml", hostopen.ProcessTemp)
 	if err != nil {
@@ -177,8 +188,8 @@ func (m model) onFileEditorClosed(editorErr error) model {
 	}
 
 	var moved, published bool
-	var readErr, publishErr error
-	do := func() error {
+	var readErr, publishErr, ownErr error
+	apply := func() error {
 		raw, err := hostopen.ReadFileBounded(m.filePath, m.followFile, config.MaxConfigBytes)
 		if !sameFileState(raw, err, fc.snap, fc.snapErr) {
 			moved = true
@@ -194,15 +205,29 @@ func (m model) onFileEditorClosed(editorErr error) model {
 		published = true
 		return nil
 	}
+	ran := false
+	do := func() error {
+		ran = true
+		ownErr = apply()
+		return ownErr
+	}
 	var gerr error
 	if m.guard == nil {
 		gerr = do()
 	} else {
 		gerr = m.guard(do)
 	}
-
-	// The flags, not gerr, pick the row: a guard returns its callback's error
-	// and its unlock error combined.
+	// The flags, not gerr, pick the row. A guard returns its callback's error
+	// joined with its unlock error, so the lock's own part is what remains
+	// once the callback's error is taken out.
+	lockErr := gerr
+	if ran {
+		lockErr = guardOnlyError(gerr, ownErr)
+	}
+	lockNote := ""
+	if lockErr != nil {
+		lockNote = "; " + fileEditLockReported + lockErr.Error()
+	}
 	switch {
 	case published:
 		m.removeCopy(fc.path)
@@ -211,8 +236,8 @@ func (m model) onFileEditorClosed(editorErr error) model {
 		m.saveBase, m.saveBaseErr = b, nil
 		m.confirmOverwrite, m.forceSave = false, false
 		m.errMsg = ""
-		if gerr != nil {
-			m.errMsg = "warning: the edit was written, but releasing the lock failed: " + gerr.Error()
+		if lockErr != nil {
+			m.errMsg = "warning: the edit was written, but releasing the lock failed: " + lockErr.Error()
 		}
 		m.status = fileEditReloaded
 		return m
@@ -222,24 +247,41 @@ func (m model) onFileEditorClosed(editorErr error) model {
 		if readErr != nil {
 			err = fmt.Errorf("%w (reading it: %v)", err, readErr)
 		}
-		m.errMsg = err.Error()
-		// The guard joins its unlock error to the callback's ErrDrift.
-		if gerr != nil && gerr != ErrDrift {
-			m.errMsg += "; the lock reported: " + gerr.Error()
-		}
+		m.errMsg = err.Error() + lockNote
 		return m
 	case publishErr != nil:
 		// The publish may have landed its rename before reporting the error,
 		// so the form is not reloaded and the copy stops being pending: the
 		// next save or ctrl+e meets the moved-file check if it did land.
 		m.keep(fc.path)
-		m.errMsg = fmt.Sprintf("writing the edit failed: %v; %s%s", gerr, fileEditKeptNote, fc.path)
+		m.errMsg = fmt.Sprintf("writing the edit failed: %v; %s%s%s", publishErr, fileEditKeptNote, fc.path, lockNote)
 		return m
 	default:
 		// The callback never ran: the lock could not be taken. Nothing
 		// touched the file, so the copy stays pending for a retry.
 		return pending("cannot take the config file's lock: " + errString(gerr))
 	}
+}
+
+// guardOnlyError is the part of a guard's error that is not its callback's
+// own error: the guard returns errors.Join(callback, unlock), so the members
+// of a joined error that are not the callback's error (by identity) are the
+// lock's. nil when the lock reported nothing.
+func guardOnlyError(guardErr, own error) error {
+	if guardErr == nil || guardErr == own {
+		return nil
+	}
+	joined, ok := guardErr.(interface{ Unwrap() []error })
+	if !ok {
+		return guardErr
+	}
+	var rest []error
+	for _, e := range joined.Unwrap() {
+		if e != own {
+			rest = append(rest, e)
+		}
+	}
+	return errors.Join(rest...)
 }
 
 func joinNotes(a, b string) string {
