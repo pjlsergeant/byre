@@ -202,9 +202,12 @@ func (a *credentialAdmin) HasIdentity() (bool, error) {
 	return f.hasBlock, nil
 }
 
-// Set applies one editor accept. The file is re-read HERE, per set: those
-// bytes are what the compare-and-swap holds the write to, so a snapshot taken
-// when the editor opened would base a write on a file that has since moved.
+// Set applies one editor accept, held to the editor's own drift baseline
+// (w.Base): the write's compare-and-swap is against those bytes, so a file
+// another writer changed since the editor last knew it is refused rather than
+// written. Writing over it would succeed and keep the other change on disk,
+// but the editor would then adopt the result as its baseline without the
+// change in its working rows, and its next ^s would remove it.
 //
 // The removals the accept carries ride the SAME mutation as the row, and the
 // bytes that mutation wrote come back with it — the editor's save baseline is
@@ -213,14 +216,7 @@ func (a *credentialAdmin) Set(w configui.CredentialWrite) (configui.CredentialRe
 	if err := config.ValidateEnvFromHostKey(w.Key); err != nil {
 		return configui.CredentialResult{}, err
 	}
-	// The RESIDUAL this re-read accepts, disclosed rather than closed: a
-	// foreign write that landed BEFORE the accept is what the compare-and-swap
-	// bases on, and its bytes come back as the editor's new baseline — so the
-	// next ^s reconciles over that change without a drift prompt. It is the
-	// same exposure any concurrent edit to an open editor session carries, and
-	// closing it would mean holding the write to the editor's stale view and
-	// refusing every credential set on a file somebody else touched.
-	f, err := readCredTarget(a.t)
+	f, err := a.editorBase(w.Base)
 	if err != nil {
 		return configui.CredentialResult{}, err
 	}
@@ -228,7 +224,9 @@ func (a *credentialAdmin) Set(w configui.CredentialWrite) (configui.CredentialRe
 		return configui.CredentialResult{}, err
 	}
 	// The identity question is answered TWICE — at accept (which decides
-	// whether the modal opens) and here, against the file as it is now. When
+	// whether the modal opens, from a read of the file then) and here, against
+	// the baseline the file still matches. They can differ when the file
+	// changed between the baseline and the accept and changed back. When
 	// the two answers disagree, the write is refused: each direction leaves the
 	// user believing something false about which passphrase opens this value.
 	block, newIdentity := f.block, []byte(nil)
@@ -256,24 +254,57 @@ func (a *credentialAdmin) Set(w configui.CredentialWrite) (configui.CredentialRe
 	row, after, err := writeCredentialRow(a.s, a.t, f, w.Key, w.Kind, w.Value, block, newIdentity,
 		credRowRemovals{env: w.RemoveEnv, envFromHost: w.RemoveEnvFromHost})
 	if err != nil {
-		return configui.CredentialResult{}, err
+		return configui.CredentialResult{}, editorDrift(err)
 	}
 	return configui.CredentialResult{Row: row, File: after}, nil
 }
 
-// Rekey re-wraps this file's identity under a new passphrase. The file is
-// re-read HERE, per call: those bytes are what the compare-and-swap holds
-// the write to. The bytes that mutation wrote come back with it — the
-// editor's save baseline is then its own write and not a re-read taken
-// after the lock let go.
-func (a *credentialAdmin) Rekey(current, newPw string) (configui.CredentialResult, error) {
-	f, err := readCredTarget(a.t)
+// errEditorCredentialDrift is an editor credential write refused because the
+// file moved since the editor's baseline. It wraps configui.ErrDrift, the
+// editor's own drift wording, and offers only quit-and-reopen: the editor
+// cannot show the other change, so neither an overwrite nor a merge is
+// something it could do honestly.
+var errEditorCredentialDrift = fmt.Errorf("%w — nothing was written; quit and reopen the editor to load the change, then set the value again", configui.ErrDrift)
+
+// editorBase is the file an editor write is based on: the editor's drift
+// baseline, refused up front when the file no longer matches it. The check
+// before the identity questions below is what makes a moved file report as
+// moved: another writer minting this file's identity would otherwise surface
+// as "gained an identity while the form was open", whose remedy (re-enter the
+// value) the compare-and-swap would refuse again. writeCredTarget repeats
+// the compare under the lock, which is where it is a guarantee.
+func (a *credentialAdmin) editorBase(base configui.CredentialBase) (credFile, error) {
+	f, err := credFileFrom(a.t, base.Raw, base.Err)
+	if err != nil {
+		return credFile{}, err
+	}
+	now, nerr := hostopen.ReadFileBounded(a.t.path, a.t.follow, config.MaxConfigBytes)
+	if !sameCredFileState(now, nerr, f.raw, f.readErr) {
+		return credFile{}, errEditorCredentialDrift
+	}
+	return f, nil
+}
+
+// editorDrift turns the compare-and-swap refusal into the editor's wording.
+func editorDrift(err error) error {
+	if errors.Is(err, ErrCredentialFileChanged) {
+		return errEditorCredentialDrift
+	}
+	return err
+}
+
+// Rekey re-wraps this file's identity under a new passphrase, held to the
+// editor's drift baseline exactly as Set is. The bytes that mutation wrote
+// come back with it — the editor's save baseline is then its own write and
+// not a re-read taken after the lock let go.
+func (a *credentialAdmin) Rekey(current, newPw string, base configui.CredentialBase) (configui.CredentialResult, error) {
+	f, err := a.editorBase(base)
 	if err != nil {
 		return configui.CredentialResult{}, err
 	}
 	after, err := writeCredentialRekey(a.s, a.t, f, current, newPw)
 	if err != nil {
-		return configui.CredentialResult{}, err
+		return configui.CredentialResult{}, editorDrift(err)
 	}
 	return configui.CredentialResult{File: after}, nil
 }
@@ -361,6 +392,12 @@ type credFile struct {
 // creates it.
 func readCredTarget(t credTarget) (credFile, error) {
 	raw, err := hostopen.ReadFileBounded(t.path, t.follow, config.MaxConfigBytes)
+	return credFileFrom(t, raw, err)
+}
+
+// credFileFrom is readCredTarget over bytes already read: the editor's
+// writes take the file as its drift baseline holds it, not as it is now.
+func credFileFrom(t credTarget, raw []byte, err error) (credFile, error) {
 	if err != nil && !os.IsNotExist(err) {
 		return credFile{}, err
 	}

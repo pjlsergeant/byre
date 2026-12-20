@@ -58,14 +58,27 @@ type CredentialAdmin interface {
 	// Set applies one accept to the file: encrypt the value, write its row,
 	// remove the rows the accept replaces, and (on a file's first credential)
 	// mint the identity that opens them -- all in ONE compare-and-swap
-	// mutation.
+	// mutation, held to the write's Base: a file that no longer matches it
+	// is refused, never written.
 	Set(CredentialWrite) (CredentialResult, error)
 	// Rekey re-wraps this file's identity under a new passphrase. The
 	// identity itself does not rotate, so every value row stays
-	// byte-identical. The returned File is the bytes as written, under the
-	// lock — the editor's new save baseline, for the same reason Set
-	// returns them.
-	Rekey(current, newPw string) (CredentialResult, error)
+	// byte-identical. Held to base exactly as Set is. The returned File is
+	// the bytes as written, under the lock — the editor's new save
+	// baseline, for the same reason Set returns them.
+	Rekey(current, newPw string, base CredentialBase) (CredentialResult, error)
+}
+
+// CredentialBase is the file as the editor last knew it: its drift baseline
+// (saveBase/saveBaseErr). A credential write compares the file against THIS,
+// not against a fresh read. The editor adopts the bytes a credential write
+// returns as its new baseline without loading them into its working rows, so
+// a write based on a fresh read would make any change another writer landed
+// since part of the baseline, and the next ordinary ^s would pass the drift
+// check and remove that change.
+type CredentialBase struct {
+	Raw []byte
+	Err error // the baseline read's error; fs.ErrNotExist = the file did not exist
 }
 
 // CredentialWrite is one accept's WHOLE change to the file: the value to
@@ -96,6 +109,8 @@ type CredentialWrite struct {
 	// ALREADY a credential cannot be renamed at all: the payload is stamped
 	// with its key).
 	RemoveEnvFromHost string
+	// Base is the editor's drift baseline the write is held to.
+	Base CredentialBase
 }
 
 // CredentialResult is what one write left behind.
@@ -132,6 +147,11 @@ const credentialInputNote = "Use bracketed paste. Enter never saves."
 // In production that is false for exactly one target: --global, whose
 // editor is handed no CredentialAdmin.
 func (m model) canWriteCredentials() bool { return m.creds != nil }
+
+// credentialBase is the drift baseline every credential write is held to.
+func (m model) credentialBase() CredentialBase {
+	return CredentialBase{Raw: m.saveBase, Err: m.saveBaseErr}
+}
 
 // credentialFile is the cascade label of the file this editor writes
 // credentials to, "" when it has no credential write path.
@@ -259,7 +279,7 @@ func (m model) commitCredentialUnchanged(orig model, was string) model {
 // writes the same value back, unchanged, instead of reconciling it away) and
 // the buffer surgery below only mirrors what the file already says.
 func (m model) writeCredential(p pendingCredential, passphrase string) model {
-	w := CredentialWrite{Key: p.key, Kind: p.kind, Value: p.value, Passphrase: passphrase}
+	w := CredentialWrite{Key: p.key, Kind: p.kind, Value: p.value, Passphrase: passphrase, Base: m.credentialBase()}
 	if p.envIdx >= 0 {
 		w.RemoveEnv = m.env[p.envIdx].Key
 	}
@@ -271,7 +291,9 @@ func (m model) writeCredential(p pendingCredential, passphrase string) model {
 	res, err := m.creds.Set(w)
 	if err != nil {
 		// The refusal is the write path's own -- a value over its kind's cap,
-		// a NUL in an env value, a file that moved under the compare-and-swap.
+		// a NUL in an env value, a file that moved since this editor's
+		// baseline. saveBase is left as it was, so after a moved-file refusal
+		// an ordinary ^s still sees the drift.
 		// It names the rule and the offending size; it never carries the value.
 		// The pending value dies with the attempt: the form is where a retry
 		// re-reads it, and this field is meant to hold a plaintext only while a
@@ -634,7 +656,7 @@ func (m model) writeRekey(current, newPw string) model {
 	// The passphrases leave the inputs with the attempt: success or
 	// refusal, they are not held in a field the view can render.
 	m.clearCredRekeyInputs()
-	res, err := m.creds.Rekey(current, newPw)
+	res, err := m.creds.Rekey(current, newPw, m.credentialBase())
 	if err != nil {
 		// The retry starts over — with the inputs cleared, focus anywhere
 		// but the first field would have the user typing a fresh current

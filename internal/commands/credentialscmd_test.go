@@ -870,6 +870,14 @@ func ttyStreamsWith(errBuf *bytes.Buffer, stdin string) Streams {
 
 // ---- the editor's write path (configui.CredentialAdmin) --------------------
 
+// diskBase is an editor baseline taken from the file as it is now: what an
+// editor holds when nothing has moved the file since it last knew it.
+func diskBase(t *testing.T, a *credentialAdmin) configui.CredentialBase {
+	t.Helper()
+	raw, err := hostopen.ReadFileBounded(a.t.path, a.t.follow, config.MaxConfigBytes)
+	return configui.CredentialBase{Raw: raw, Err: err}
+}
+
 // The editor sets credentials through the SAME path the verb does: one file,
 // one identity minted on the first value, every later value encrypted to the
 // recipient that identity left in the clear (which is why the editor's second
@@ -883,7 +891,7 @@ func TestEditorAdminMintsOnceAndWritesDecryptableRows(t *testing.T) {
 	if has, err := a.HasIdentity(); err != nil || has {
 		t.Fatalf("a fresh project config already claims an identity: %v %v", has, err)
 	}
-	res, err := a.Set(configui.CredentialWrite{Key: "STRIPE_KEY", Kind: credentials.KindEnv, Value: []byte("sk-live-1"), Passphrase: "pw"})
+	res, err := a.Set(configui.CredentialWrite{Base: diskBase(t, a), Key: "STRIPE_KEY", Kind: credentials.KindEnv, Value: []byte("sk-live-1"), Passphrase: "pw"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -920,7 +928,7 @@ func TestEditorAdminMintsOnceAndWritesDecryptableRows(t *testing.T) {
 	if has, err := a.HasIdentity(); err != nil || !has {
 		t.Fatalf("HasIdentity after the mint = %v %v", has, err)
 	}
-	if _, err := a.Set(configui.CredentialWrite{Key: "TLS_CERT", Kind: credentials.KindFile, Value: []byte("-----BEGIN-----\n")}); err != nil {
+	if _, err := a.Set(configui.CredentialWrite{Base: diskBase(t, a), Key: "TLS_CERT", Kind: credentials.KindFile, Value: []byte("-----BEGIN-----\n")}); err != nil {
 		t.Fatalf("second set: %v", err)
 	}
 	if v, k := openCredRow(t, path, "pw", "TLS_CERT"); string(v) != "-----BEGIN-----\n" || k != credentials.KindFile {
@@ -948,7 +956,8 @@ func TestEditorAdminMintsOnceAndWritesDecryptableRows(t *testing.T) {
 
 // A write arriving with no passphrase for a file with no identity is ONE
 // situation: the editor asked HasIdentity at accept, was told yes, and the
-// block went away before the write. The refusal names that, because nobody
+// file the write is based on has no block (the file changed after the
+// baseline and changed back before the write; any other move is drift). The refusal names that, because nobody
 // chose an empty passphrase here and "an empty passphrase is worthless" would
 // describe a decision the user never made.
 func TestEditorAdminRefusesWhenTheIdentityVanishedUnderTheForm(t *testing.T) {
@@ -956,7 +965,7 @@ func TestEditorAdminRefusesWhenTheIdentityVanishedUnderTheForm(t *testing.T) {
 	p, _ := testPaths(t)
 	var errBuf bytes.Buffer
 	a := &credentialAdmin{s: ttyStreams(&errBuf), t: projectCredTarget(p)}
-	_, err := a.Set(configui.CredentialWrite{Key: "STRIPE_KEY", Kind: credentials.KindEnv, Value: []byte("sk-live-1")})
+	_, err := a.Set(configui.CredentialWrite{Base: diskBase(t, a), Key: "STRIPE_KEY", Kind: credentials.KindEnv, Value: []byte("sk-live-1")})
 	if err == nil || !strings.Contains(err.Error(), "had a credentials identity when this value was accepted") {
 		t.Fatalf("err = %v, want the identity-changed rule", err)
 	}
@@ -972,7 +981,8 @@ func TestEditorAdminRefusesWhenTheIdentityVanishedUnderTheForm(t *testing.T) {
 }
 
 // The other direction of the same race: accept said the file had NO identity,
-// the modal took a new passphrase, and a block appeared before the write.
+// the modal took a new passphrase, and the file the write is based on has a
+// block.
 // Encrypting to the block that is there would succeed — and leave the user
 // holding a passphrase that opens nothing, since the value would answer to the
 // file's own. Refused, and named as what happened.
@@ -981,8 +991,8 @@ func TestEditorAdminRefusesWhenAnIdentityAppearedUnderTheForm(t *testing.T) {
 	p, _ := testPaths(t)
 	var errBuf bytes.Buffer
 	a := &credentialAdmin{s: ttyStreams(&errBuf), t: projectCredTarget(p)}
-	// The identity the OTHER session landed while the modal was up.
-	if _, err := a.Set(configui.CredentialWrite{Key: "FIRST", Kind: credentials.KindEnv, Value: []byte("one"), Passphrase: "theirs"}); err != nil {
+	// The identity the write's baseline carries and accept did not see.
+	if _, err := a.Set(configui.CredentialWrite{Base: diskBase(t, a), Key: "FIRST", Kind: credentials.KindEnv, Value: []byte("one"), Passphrase: "theirs"}); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(p.Dir, config.ProjectConfigName)
@@ -991,7 +1001,7 @@ func TestEditorAdminRefusesWhenAnIdentityAppearedUnderTheForm(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = a.Set(configui.CredentialWrite{Key: "STRIPE_KEY", Kind: credentials.KindEnv, Value: []byte("sk-live-1"), Passphrase: "mine"})
+	_, err = a.Set(configui.CredentialWrite{Base: diskBase(t, a), Key: "STRIPE_KEY", Kind: credentials.KindEnv, Value: []byte("sk-live-1"), Passphrase: "mine"})
 	if err == nil || !strings.Contains(err.Error(), "gained a credentials identity while the form was open") {
 		t.Fatalf("err = %v, want the identity-appeared rule", err)
 	}
@@ -1014,7 +1024,7 @@ func TestEditorAdminRefusesTheReservedKey(t *testing.T) {
 	p, _ := testPaths(t)
 	var errBuf bytes.Buffer
 	a := &credentialAdmin{s: ttyStreams(&errBuf), t: projectCredTarget(p)}
-	if _, err := a.Set(configui.CredentialWrite{Key: config.ReservedCredentialItem, Kind: credentials.KindEnv, Value: []byte("x"), Passphrase: "pw"}); err == nil ||
+	if _, err := a.Set(configui.CredentialWrite{Base: diskBase(t, a), Key: config.ReservedCredentialItem, Kind: credentials.KindEnv, Value: []byte("x"), Passphrase: "pw"}); err == nil ||
 		!strings.Contains(err.Error(), "reserved") {
 		t.Fatalf("err = %v, want the reserved-key rule", err)
 	}
@@ -1057,7 +1067,7 @@ func TestEditorAdminOnALayerDisclosesAndTakesTheLayerLock(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		if _, serr := a.Set(configui.CredentialWrite{Key: "SHARED", Kind: credentials.KindEnv, Value: []byte("layer-value"), Passphrase: "pw"}); serr != nil {
+		if _, serr := a.Set(configui.CredentialWrite{Base: diskBase(t, a), Key: "SHARED", Kind: credentials.KindEnv, Value: []byte("layer-value"), Passphrase: "pw"}); serr != nil {
 			t.Errorf("contended layer set: %v", serr)
 		}
 		done.Store(true)
@@ -1092,7 +1102,7 @@ func TestEditorAdminConvertsAnEnvLiteralInTheSameWrite(t *testing.T) {
 	var errBuf bytes.Buffer
 	a := &credentialAdmin{s: ttyStreams(&errBuf), t: projectCredTarget(p)}
 
-	res, err := a.Set(configui.CredentialWrite{
+	res, err := a.Set(configui.CredentialWrite{Base: diskBase(t, a),
 		Key: "STRIPE_KEY", Kind: credentials.KindEnv, Value: []byte("sk-live-1"),
 		Passphrase: "pw", RemoveEnv: "STRIPE_KEY",
 	})
@@ -1139,7 +1149,7 @@ func TestEditorAdminRemovesTheRowAKeyChangeReplaces(t *testing.T) {
 	var errBuf bytes.Buffer
 	a := &credentialAdmin{s: ttyStreams(&errBuf), t: projectCredTarget(p)}
 
-	if _, err := a.Set(configui.CredentialWrite{
+	if _, err := a.Set(configui.CredentialWrite{Base: diskBase(t, a),
 		Key: "NEW_KEY", Kind: credentials.KindEnv, Value: []byte("sk-live-1"),
 		Passphrase: "pw", RemoveEnvFromHost: "OLD_KEY",
 	}); err != nil {
@@ -1168,7 +1178,7 @@ func TestEditorAdminRekeyRoundTripsAndLeavesValueRowsUntouched(t *testing.T) {
 	p, _ := testPaths(t)
 	var errBuf bytes.Buffer
 	a := &credentialAdmin{s: ttyStreams(&errBuf), t: projectCredTarget(p)}
-	if _, err := a.Set(configui.CredentialWrite{Key: "STRIPE_KEY", Kind: credentials.KindEnv, Value: []byte("sk-live-1"), Passphrase: "pw"}); err != nil {
+	if _, err := a.Set(configui.CredentialWrite{Base: diskBase(t, a), Key: "STRIPE_KEY", Kind: credentials.KindEnv, Value: []byte("sk-live-1"), Passphrase: "pw"}); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(p.Dir, config.ProjectConfigName)
@@ -1178,7 +1188,7 @@ func TestEditorAdminRekeyRoundTripsAndLeavesValueRowsUntouched(t *testing.T) {
 	}
 	beforeRow := before.EnvFromHost["STRIPE_KEY"]
 
-	res, err := a.Rekey("pw", "new")
+	res, err := a.Rekey("pw", "new", diskBase(t, a))
 	if err != nil {
 		t.Fatalf("Rekey: %v", err)
 	}

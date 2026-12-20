@@ -44,9 +44,10 @@ type fakeCredAdmin struct {
 	sets       int
 	mints      int
 	rekeys     int
-	err        error // the write path's refusal, when the test wants one
-	rekeyErr   error // Rekey's refusal, when the test wants one
-	probeErr   error // HasIdentity's refusal, when the test wants one
+	rekeyBases []CredentialBase // the baseline each Rekey was held to
+	err        error            // the write path's refusal, when the test wants one
+	rekeyErr   error            // Rekey's refusal, when the test wants one
+	probeErr   error            // HasIdentity's refusal, when the test wants one
 	// concurrent runs INSIDE the write's window: after the bytes this write
 	// landed, before the editor takes its baseline. That is exactly where
 	// another session's write used to be adopted as this session's baseline,
@@ -105,7 +106,8 @@ func (f *fakeCredAdmin) Set(w CredentialWrite) (CredentialResult, error) {
 	return CredentialResult{Row: row, File: after}, nil
 }
 
-func (f *fakeCredAdmin) Rekey(current, newPw string) (CredentialResult, error) {
+func (f *fakeCredAdmin) Rekey(current, newPw string, base CredentialBase) (CredentialResult, error) {
+	f.rekeyBases = append(f.rekeyBases, base)
 	if f.rekeyErr != nil {
 		return CredentialResult{}, f.rekeyErr
 	}
@@ -1383,5 +1385,52 @@ func TestDeletingACredentialRowSaysTheValueGoes(t *testing.T) {
 	}
 	if !strings.Contains(got.status, "ciphertext") {
 		t.Fatalf("status = %q, want the loss stated", got.status)
+	}
+}
+
+// Every credential write carries the editor's drift baseline: after an
+// ordinary ^s that is the bytes the save wrote, and after a credential write
+// it is the bytes that write returned.
+func TestCredentialWritesCarryTheEditorsBaseline(t *testing.T) {
+	admin := newFakeCredAdmin()
+	admin.identity, admin.recipient = mintFor(t, "pw")
+	m := credModel(t, admin, nil)
+	m.apt = append(m.apt, "jq")
+	m = m.save()
+	if m.errMsg != "" {
+		t.Fatalf("save: %s", m.errMsg)
+	}
+	_, saved := fileState(t, admin.path)
+	if !bytes.Equal(m.saveBase, saved) {
+		t.Fatal("an ordinary save must move the baseline to the bytes it wrote")
+	}
+	done := addCredential(m, credKindEnv, "STRIPE_KEY", "sk-live-1").commitItem()
+	if done.itemErr != "" {
+		t.Fatalf("set: %s", done.itemErr)
+	}
+	if got := admin.lastWrite().Base; !bytes.Equal(got.Raw, saved) || got.Err != nil {
+		t.Fatalf("the set carried baseline %q, want the saved bytes", got.Raw)
+	}
+	done.writeRekey("pw", "new")
+	if len(admin.rekeyBases) != 1 || !bytes.Equal(admin.rekeyBases[0].Raw, done.saveBase) {
+		t.Fatal("the rekey must carry the baseline the set left")
+	}
+}
+
+// A refused credential write moves nothing: the baseline stays where it was
+// (so an ordinary ^s after a moved-file refusal still sees the drift) and the
+// pending value is dropped with the attempt.
+func TestARefusedCredentialWriteKeepsTheBaseline(t *testing.T) {
+	admin := newFakeCredAdmin()
+	admin.identity, admin.recipient = mintFor(t, "pw")
+	admin.err = ErrDrift
+	m := credModel(t, admin, nil)
+	before := append([]byte{}, m.saveBase...)
+	done := addCredential(m, credKindEnv, "STRIPE_KEY", "sk-live-1").commitItem()
+	if !strings.Contains(done.itemErr, ErrDrift.Error()) {
+		t.Fatalf("itemErr = %q, want the refusal", done.itemErr)
+	}
+	if !bytes.Equal(done.saveBase, before) || done.credPending != nil {
+		t.Fatalf("a refused write moved the baseline or kept the value (pending=%v)", done.credPending != nil)
 	}
 }
