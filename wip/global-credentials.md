@@ -453,17 +453,10 @@ field. The help line names `^e  $EDITOR` as the
 other screens do. Credential rows keep the built-in box. Host rows (`git:`,
 `env:`, `tz:`, `cwd:`, disabled) are unchanged.
 
-**Line breaks: AWAITING PETE (until he rules, the general rule above rejects them, which is option (a) without the TODO entry).** Codex found (round 1) that an `[env]` value
-with a line break is accepted by the config but does not arrive intact:
-the Dockerfile generator writes it with Go's `%q` (`gen.go:450`), which
-Docker reads as a literal backslash and `n`; and opening such a value in
-the item editor today turns its line breaks into spaces. So a multi-line
-`[env]` value is already broken end to end, before this change. Options:
-(a) B is single-line: if `$EDITOR` returns a line break, the field is left
-as it was and the message says an env value is one line; TODO.md records
-that multi-line `[env]` values do not work. (b) B includes making
-multi-line `[env]` values work: generator fix, a multi-line draft in the
-item editor (for existing and inherited rows too), and a real-build test.
+**Line breaks: ruled (Pete, 2026-12-20): single line.** The general rule above
+rejects a returned line break. An `[env]` value with a line break is accepted
+by the config but does not arrive intact, and that is recorded in TODO.md
+as its own work, not fixed here.
 
 ### Tests
 

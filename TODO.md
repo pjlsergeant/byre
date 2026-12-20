@@ -118,6 +118,19 @@ the rationale lives.
   write through a link, some replace it); since `^e` edits a copy that
   byre publishes, it always replaces the link, as `^s` does.
 
+- [ ] (M) **A multi-line `[env]` value does not arrive in the box intact**
+  (found 2026-12-20, plan review for `^e` on env values; read from the
+  code, not run): the config accepts it, but the Dockerfile generator
+  writes `ENV KEY=%q` (`internal/gen`), and Docker is believed to read the
+  resulting `\n` as a backslash and an `n`. The env item editor also turns
+  line breaks into spaces when it opens such a value. First confirm with a
+  real build on Docker and Podman. If a Dockerfile `ENV` cannot carry a
+  line break at all, the fix is a delivery decision (hand such values
+  over at launch instead of through the image) and wants its own plan;
+  the editor then needs a multi-line view for existing and inherited
+  values. `^e` on an env value refuses a line break until then.
+  Credential rows already carry multi-line values intact.
+
 - [ ] (S) **Exclusive volume vs a sibling launched BEFORE the declaration**
   (field QA 2026-08-14, reproduced 2026-09-05): QA-PLAYBOOK worktrees 5a
   says main develop must REFUSE while a live worktree box exists after an
