@@ -303,7 +303,7 @@ any change to how many passphrases a launch asks for, and any opt-in
 8. **Plan review**: Codex (continuing) and Ergo (fresh) on the corrected
    plan. **Code review**: Codex, Zai, minimax, kimi.
 
-## Addition (Pete, 2026-12-20): `ctrl+e` **[proposed; Codex round 1 said no, this text answers it]**
+## Addition (Pete, 2026-12-20): `ctrl+e` **[proposed; answers Codex rounds 1 and 2]**
 
 Two rulings made after the code review of the work above. Both are editor
 changes in `internal/configui`; neither changes a file format or the CLI.
@@ -344,20 +344,26 @@ it.
 
 | What happened | Real file | Form + baseline | The copy |
 |---|---|---|---|
-| Copy unreadable, deleted, or over `config.MaxConfigBytes` | untouched | unchanged | removed if present; error shown |
+| Copy deleted | untouched | unchanged | gone; error shown |
+| Copy unreadable or over `config.MaxConfigBytes` | untouched | unchanged | KEPT on disk, NOT pending; error shown, path named |
 | Copy byte-identical to the snapshot (whether or not `$EDITOR` exited clean) | untouched | unchanged | removed; status "No changes" (an `$EDITOR` error is still shown) |
 | `$EDITOR` exited with an error and the copy changed | untouched | unchanged | KEPT as the pending edit; message carries the error and says `ctrl+e` reopens the edit |
 | Copy does not parse (`config.Parse`) | untouched | unchanged | KEPT as the pending edit; message carries the parse error and says `ctrl+e` reopens it |
 | Setup step (`runPrepare`) fails | untouched | unchanged | KEPT as the pending edit; error shown |
 | Real file moved since the snapshot (found under the lock) | untouched | unchanged (still the old pair; the next `ctrl+s` meets the existing overwrite prompt) | KEPT on disk, NOT pending; refusal wraps `ErrDrift`, says nothing was written, and names the copy's path so the hand edit can be recovered |
-| Publish fails | whatever publish left; the error is shown as reported | reloaded from disk with a fresh baseline if readable, else unchanged | KEPT on disk, NOT pending; path named |
-| Published | the copy's bytes | the parsed copy, baseline captured inside the lock | removed; status "Reloaded from file" |
+| The lock cannot be taken | untouched | unchanged | KEPT as the pending edit; error shown |
+| Publish returns an error | unknown: publish can report an error after its rename landed | unchanged, NOT reloaded. If the rename did land, the next `ctrl+s` or `ctrl+e` meets the moved-file check | KEPT on disk, NOT pending; error shown, path named |
+| Published, then the lock's release reports an error | the copy's bytes | as the Published row; the release error is shown as a warning | removed |
+| Published | the copy's bytes | form = the parse of the copy's bytes; baseline = those same bytes. One source for both, no re-read | removed; status "Reloaded from file" |
 
 **The apply, in order:** read and parse the changed copy -> `runPrepare`
 -> enter the guard -> re-read the real file and compare with the snapshot
 (the bytes-plus-existence comparison `Save` uses, refusing other read
 errors) -> publish the copy's bytes with the publish call `Save` uses ->
-capture the baseline -> leave the guard. `runPrepare` runs BEFORE the guard
+set a "published" flag -> leave the guard. The flag, not the guard's
+returned error, decides which row applies: a guard returns its callback's
+error and its unlock error combined. The baseline is the bytes byre just
+published, so there is no post-publish read to fail. `runPrepare` runs BEFORE the guard
 on every apply attempt: on a never-enrolled project the lock's directory
 does not exist until it has run. The apply does not call `m.write()` (that
 takes the guard itself and reconciles the form; this publishes bytes).
@@ -365,23 +371,30 @@ takes the guard itself and reconciles the form; this publishes bytes).
 **The pending edit.** At most one, held as a path. Its snapshot is the
 baseline at the time of the handoff and is never refreshed.
 
-- `ctrl+e` with a pending edit reopens that copy. This is routed before
-  the clean-form check.
-- A pending edit does not make the form dirty and does not block
-  anything. A structured save or a credential write while one is pending
-  moves the real file, so a later apply of the pending edit meets the
+- `ctrl+e` with a pending edit reopens that copy, and needs a clean form
+  exactly as a fresh `ctrl+e` does: with unsaved form changes it refuses
+  with the existing "save or discard" message. So applying a pending edit
+  can never replace unsaved form changes.
+- A pending edit does not make the form dirty. Form edits, structured
+  saves and credential writes stay available. One that changes the real
+  file's bytes makes a later apply of the pending edit meet the
   moved-file row: refused, copy kept, path named.
 - byre never deletes a kept copy except on publish or on the no-change
-  row. Quitting with a pending edit asks nothing; `Run`'s caller prints
-  one line naming the path of any kept copy on exit, so it is never lost
-  silently. The file lives in the process temp directory.
-- After the moved-file row there is nothing to retry (the snapshot is
-  stale for good); the next `ctrl+e` starts a fresh copy.
+  row. A kept copy adds no question at quit (the ordinary confirm for
+  unsaved form changes is untouched).
+- Every kept copy, pending or not, goes on a list of recovery paths; a
+  session can collect several. `Run` hands that list to its caller on
+  every return, the error return included (its result grows from
+  `(bool, error)` to carry it), and the caller prints one line per path.
+  The files live in the process temp directory.
+- After the moved-file row there is nothing to retry: the snapshot is
+  stale for good and the baseline no longer matches the disk, so the next
+  `ctrl+e` is refused at the handoff. Quit and reopen.
 
 **Parse, not validate.** The copy must parse (`config.Parse`, the file
 loader's decoding rules). It is not run through `ValidateLayer`, and the
 "no `template` in a layer" rule is not applied: the raw handoff accepts
-what it accepts today, and the form reports those on load as it does now.
+what it accepts today, and those rules fire where they fire today, on the next structured save.
 
 **Reporting.** `reportSaved` is unchanged: `uiWrote`, else net content
 against the file as the session opened it. The plan does not redefine it.
@@ -427,7 +440,14 @@ text looks like: an `[env]` string that begins `env:` is still a literal),
 `ctrl+e` writes the value plus one newline to a temp file
 (`byre-env-*.txt`), opens `$EDITOR`, and reads it back into the field with
 exactly one trailing newline dropped, still unaccepted: `enter`/`^s` accept
-and `esc` discards, as for typing. The help line names `^e  $EDITOR` as the
+and `esc` discards, as for typing. The read is bounded
+(`config.MaxConfigBytes`). The single-line field cannot hold a tab or any
+other control character (its widget turns them into spaces), so a returned
+value containing one is REJECTED: the field keeps what it had and the
+message names the rule. On a rejection, a read failure, an over-size file
+or an `$EDITOR` error the temp file is kept and its path named (and joins
+the recovery list above); it is removed only when its value went into the
+field. The help line names `^e  $EDITOR` as the
 other screens do. Credential rows keep the built-in box. Host rows (`git:`,
 `env:`, `tz:`, `cwd:`, disabled) are unchanged.
 
@@ -464,10 +484,22 @@ Whole file:
 - Global editor: the guard is the default lock (existing seam in
   `internal/commands`).
 - `reportSaved` after a prior `ctrl+s`, and after edit-then-revert.
+- Pending edit plus UNSAVED form changes: `ctrl+e` refuses, the form's
+  changes survive.
+- Oversized and unreadable copies are kept and named.
+- Lock cannot be taken; publish returns an error (form not reloaded);
+  published then unlock error (form shows the copy, warning shown).
+- Another writer changes the file right after the guard releases: the
+  next save meets the moved-file check.
+- Two kept copies in one session, and an error return from `Run`: both
+  paths reach the caller.
+- "Pending, then structured save, then apply" uses a save that really
+  changes the file's bytes (the comparison is bytes and existence).
 
 Env value:
-- Literal value round-trips through a fake editor; a value ending in a
-  newline keeps it; an empty value; a tab; text that looks like a scheme.
+- Literal value round-trips through a fake editor; an empty value; text that looks like a scheme.
+- A returned tab or other control character is rejected, field unchanged,
+  temp file kept. `$EDITOR` error, unreadable and over-size file likewise.
 - Credential row still opens the built-in box; host rows do nothing; the
   key field does nothing.
 - `enter` vs `^s` vs `esc` after the return.
