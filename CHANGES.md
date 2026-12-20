@@ -2,6 +2,24 @@
 
 ## unreleased
 
+- **Credentials can live in the global config.** `byre config --global`
+  -> Env vars now offers the two encrypted kinds and rekey, as a project
+  config does, and `byre credentials set|unset|rekey` take `--global`.
+  Every project on the machine receives a global credential unless it
+  sets the key to `""`, and every launch on the machine then asks for
+  the global config's passphrase. `--global` with `--layer` is a usage
+  error. Repair messages that name a credentials command now add the
+  flag for the file the row is in. Every byre writer of
+  `~/.byre/default.config` now takes a lock (`~/.byre/default.lock`).
+  `site/content/docs/how-do-i/configure.md`,
+  `site/content/docs/security-model.md`.
+- **The editor refuses a credential write over a file that changed.**
+  Setting a credential or rotating the passphrase in `byre config`
+  (project, layer or global) now stops if another command changed the
+  file since the editor last read it, and says to quit and reopen. It
+  used to write, and the editor's next save could then remove the other
+  command's change.
+
 - **The Dockerfile before/after screens open in your `$EDITOR`.**
   `^e` on either one hands what's there to your editor and brings back
   what you save; `^s` keeps it, Esc throws it away. Every screen where

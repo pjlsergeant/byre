@@ -1,5 +1,60 @@
 # Project credentials: encrypted values inline in the config files
 
+> **Amended 2026-12-20**: the global config (`~/.byre/default.config`)
+> holds credentials too. `byre credentials set|unset|rekey --global`
+> write it, and the `byre config --global` Env screen writes it through
+> the same seam as the project and layer editors. The exclusion below
+> ("project config, layer -- not `default.config`") is lifted; it rested
+> on no credentials verb being able to target the file. Without this, one
+> key for every box on a machine meant a layer every project must extend,
+> or a plaintext `[env]` literal baked into every image.
+>
+> Every box receives a global credential automatically, as it receives
+> any other global setting; a project opts out with `KEY = ""`. Accepted
+> consequence: once the global config carries one credential, every
+> `byre develop` on the machine asks for that file's passphrase, and a
+> launch with no terminal stops unless it passes `--credentials=skip` or
+> `--credentials=stdin`. Rejected (offered and not taken): storing a
+> value globally but delivering it only to projects that name it. A
+> global credential follows the rule every global setting follows, the
+> ordinary cascade.
+>
+> The global config has its own lock, `~/.byre/default.lock`, because
+> no project's setup lock can serialize a file every project reaches.
+> Every byre writer of the file takes it around its whole
+> read-modify-write: the `byre config --global` save, the `--global`
+> credential writes, the onboarding favourites and shared-login saves,
+> and the `--global` add/remove verbs (`byre mcp`, `byre context`,
+> `byre claude-skill`). Order: a project setup lock first, then the
+> default lock, never the reverse -- onboarding writes the global config
+> under the project lock -- and nothing waits on another lock while
+> holding it. The lock file is created in `~/.byre`, so each writer
+> creates that directory first.
+>
+> An editor credential set or rekey is held to the editor's own drift
+> baseline, for all three editor targets (project, layer, global): the
+> compare-and-swap compares the file with the bytes the editor last knew,
+> and a file another writer changed since is refused with the editor's
+> drift wording and one remedy, quit and reopen. No overwrite, no merge.
+> This replaces an accepted residual: the write used to re-read the file
+> and hand the result back as the editor's baseline, so a change another
+> writer landed first became part of that baseline without entering the
+> editor's rows, and the next ordinary save removed it. The CLI verbs
+> keep their fresh read; they hold no stale view.
+>
+> Repair messages that name a credentials verb (the missing-identity
+> stop, the lost-passphrase stop, the editor's damaged-row status, the
+> bash-owned and reserved-key remedies, the orphan-rows warning) carry
+> the flag for the file that contributed the row: `--global`,
+> `--layer <name>`, or none for the project config. An unqualified verb
+> acts on the project config, so for any other file it removed nothing,
+> or set a project-only shadow while the real row stayed broken.
+>
+> Unchanged by this amendment: byre saves a config by rename, so a
+> symlinked global config becomes a plain file on byre's first save and
+> the dotfiles copy keeps its old content. That was already true of
+> every byre write to the file; TODO.md tracks it.
+
 Without this, handing an agent an API key means `env_from_host` (the host
 environment must already carry it) or a plaintext `[env]` literal (baked into
 the image; the reference warns against it); neither stores a secret for the

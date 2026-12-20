@@ -131,6 +131,30 @@ that belongs to the project rather than your host environment, use a
 project credential instead (`byre credentials set ANTHROPIC_API_KEY`; see
 [env vars](#pass-env-vars-into-the-box)).
 
+## Use one encrypted API key in every box?
+
+tldr: `byre config --global` -> **Env vars**, add the key with the
+**credential** source (or `byre credentials set KEY --global`).
+
+The value is stored encrypted in your global config
+(`~/.byre/default.config`) under that file's own passphrase, and every
+project on the machine receives it at launch. The editor says so before
+it accepts the value. To keep it out of one project, set the key to
+**disabled** in that project's Env vars (`KEY = ""`).
+
+What it costs: once the global config holds a credential, every
+`byre develop` on the machine asks for its passphrase, and a launch with
+no terminal stops unless you pass `--credentials=stdin` (passphrases on
+stdin) or `--credentials=skip` (launch without them). Rotate the
+passphrase with `r` on the same Env vars list, or with
+`byre credentials rekey --global`.
+
+A `byre backup` carries the project config only, so a global credential
+does not travel with it; on another machine, that machine's own global
+config decides what the box gets. If `~/.byre/default.config` is a
+symlink into your dotfiles, byre's first save replaces it with a plain
+file and the dotfiles copy keeps its old content.
+
 ## Use Podman instead of Docker?
 
 tldr: nothing -- `engine = "auto"` (the default) picks docker if

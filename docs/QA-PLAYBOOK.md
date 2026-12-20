@@ -809,6 +809,45 @@ hook at `/etc/byre/firstrun.d/50-qa-credhook.sh` that prints
    carries it.
 6. TEARDOWN: unset the rows; rm box, image, the skill.
 
+## Journey: a credential in the global config
+
+A fresh `BYRE_HOME` with no `default.config`, two project dirs A and B,
+each developed once.
+
+1. `byre config --global` → Env vars → `a` → ↑ to Source, → to
+   `[credential]`, ↓ Key `QA_GLOBAL`, Tab, value. Before `^s` the form
+   shows `writes to the global config (<home>/default.config) — every
+   project on this machine takes this value, and every launch on this
+   machine will then ask for this file's passphrase`; `^s` opens the
+   passphrase modal with the same line; passphrase twice → the row lists
+   as a credential. Quit. `default.config` has the row and a
+   `[credentials]` block; A's and B's configs are untouched, and
+   `~/.byre/default.lock` exists.
+2. `byre develop` in A → `byre: unlocking credentials: default (1)`, one
+   prompt `passphrase for default credentials`, then `byre: credentials:
+   delivered.`; `printenv QA_GLOBAL` in the box shows the value. Same in B.
+   `byre develop < /dev/null` in A stops naming `--credentials=stdin` and
+   `--credentials=skip`.
+3. Opt B out: `byre config` in B → Env vars → Enter on the inherited
+   `QA_GLOBAL` row → `Override here` → Source to `[disabled]`, accept,
+   `^s`. `byre develop` in B → no unlocking
+   line, no prompt, and `QA_GLOBAL` is unset in the box. A still asks.
+4. Rotate: `byre config --global` → Env vars → `r` → current passphrase,
+   new one twice → the modal closes with no error. A's next develop accepts only the new
+   passphrase. `byre credentials rekey --global` from any directory
+   (outside A and B too) does the same and enrolls no project there.
+5. Moved file: open `byre config --global` → Env vars in one window; in
+   another, `byre mcp add --global qa https://example.com/mcp`. Back in
+   the editor, add a second credential → `✗ the config file changed on
+   disk since this editor opened it — nothing was written; quit and
+   reopen ...`; `default.config` still has the `[[mcp]]` entry and no
+   second row. Quit, reopen, add it → written.
+6. `byre credentials set QA_X --global --layer acme` → rc 2, `--global
+   and --layer are different files; pick one`.
+7. TEARDOWN: `byre credentials unset QA_GLOBAL --global` (and the step-5
+   row), `byre mcp remove --global qa`, delete the `[credentials]` block;
+   rm both boxes and images.
+
 ## Journey: shared-auth hooks with dummy logins
 
 opencode-, gemini-, codex-shared-auth. Loginless: plant

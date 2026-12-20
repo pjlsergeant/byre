@@ -44,6 +44,11 @@ inside the project -- the project mount is read-write, so the agent could
 edit a config that lived there. The one repo-side artifact is a
 **preset** (below), and it is inert until you apply it.
 
+byre saves a config file by writing a new file and renaming it into
+place, so a symlinked `~/.byre/default.config` or layer file becomes a
+plain file on byre's first save to it, and the file the symlink pointed
+at (a dotfiles copy, say) keeps its old content.
+
 ## Key reference
 
 The complete vocabulary. Everything here is legal in any layer, with the
@@ -130,9 +135,18 @@ exceptions noted inline.
   a temporary text value under the intended KEY in that file's Env editor,
   completing the passphrase prompt; then run the piped command to replace
   that same KEY before launching. For a layer, add `--layer NAME` to the
-  piped command so it targets the same file.
+  piped command so it targets the same file; for the global config,
+  `--global`.
   `KEY = ""` in a nearer layer disables an
-  inherited credential like any other row. An env-kind value must be
+  inherited credential like any other row.
+  A credential in the global config (`byre config --global`, Env vars; or
+  `byre credentials set KEY --global`) reaches every project on the
+  machine, and a project turns it off with `KEY = ""`. Once the global
+  config holds one, every launch on the machine asks for that file's
+  passphrase, and a launch with no terminal stops unless it passes
+  `--credentials=skip` or `--credentials=stdin`. A backup carries the
+  project config only, so a global credential does not travel in it: on
+  the destination machine, that machine's own global config decides. An env-kind value must be
   NUL-free and at most 64 KiB; the file-kind ceiling is 256 KiB.
 - `[credentials]` -- written by `byre credentials`, not by hand: the
   `identity` that opens THIS file's encrypted rows (an age key wrapped

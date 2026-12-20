@@ -48,7 +48,8 @@ Once a launch unlocks them the box has them, and anyone who can write
 your config files can replace them.
 
 - **Storage.** A credential is an age-encrypted value stored inline in
-  your config files -- an `encrypted:` or `encrypted-file:` row in
+  your config files -- a project config, a layer, or the global config
+  (`~/.byre/default.config`) -- as an `encrypted:` or `encrypted-file:` row in
   `[env_from_host]`, opened by the identity in that file's own
   `[credentials]` block, which is itself wrapped under a passphrase with
   scrypt
@@ -65,6 +66,14 @@ your config files can replace them.
   value inside it, and a weak passphrase weakens the encryption to
   match. There is no recovery path: a forgotten passphrase means
   `byre credentials unset` on each row and setting the values again.
+- **A global credential reaches every launch.** A credential in the
+  global config is delivered to every project on the machine unless a
+  project turns it off with `KEY = ""`. Once the global config holds
+  one, every `byre develop` on the machine asks for that file's
+  passphrase, and a launch with no terminal stops unless it passes
+  `--credentials=skip` or `--credentials=stdin`
+  ([ADR 0057](https://github.com/pjlsergeant/byre/blob/main/docs/adr/0057-project-credentials.md),
+  amended 2026-12-20).
 
 **What it does not protect:**
 

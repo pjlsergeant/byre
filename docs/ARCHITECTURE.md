@@ -771,7 +771,8 @@ only where you asked for the write: files you edit, the `byre config`
 editor, the declaration verbs (`byre mcp add`/`remove`, `byre
 claude-skill add`/`remove`, `byre context add`/`remove`), `byre
 credentials set`/`unset` (the `[credentials]` rows of the project's
-config, or with `--layer` a layer's), `byre layer new` (a stub layer
+config, with `--layer` a layer's, or with `--global` the global
+config's), `byre layer new` (a stub layer
 file), `byre preset apply` (after its review), `byre restore` (after its own, and only into a
 project that has no config yet), and onboarding's initial write. `rehome`
 and `forget` move or delete the store wholesale, never editing what's

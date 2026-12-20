@@ -179,8 +179,9 @@ deliberately outside the rw-mounted project tree so the boxed agent can't
 rewrite its own sandbox.
 
 **Project credentials**:
-Values a project stores age-encrypted INLINE in its config files and
-delivers at launch (ADR 0057). Each is a **credential row** in
+Values stored age-encrypted INLINE in a config file -- a project config, a
+layer, or the global config -- and delivered at launch to every box whose
+cascade the row wins (ADR 0057). Each is a **credential row** in
 `env_from_host` whose source names a **kind**: `encrypted:` (arrives as an
 env var) or `encrypted-file:` (arrives as a file on the session tmpfs).
 The file-local **`[credentials]` block** holds the scrypt-wrapped
