@@ -389,14 +389,30 @@ inherited agent is what develop gets.
 
 ## Journey: config UI ^e round-trip
 
-1. `byre config` → `^e` → $EDITOR (vi) on the REAL store config.
+1. `byre config` → `^e` → $EDITOR (vi) on a COPY: the title bar shows a
+   `byre-config-*.toml` temp file, not the store config.
 2. Write an INVALID key (`packages = […]` -- the Packages row's key is
-   `apt`), :wq. Expect: UI keeps last-good values + red banner
-   "✗ file has an error after editing (fix it and ctrl+e again): …
-   unknown key(s): [packages]"; the file on disk DOES carry the bad edit.
-3. `^e` again, remove the line, :wq → banner clears, "Reloaded from
-   file". `^q` → "byre: config unchanged."
-4. Pickers render `none` exactly once, whatever the config says.
+   `apt`), :wq. Expect: UI keeps last-good values + red banner naming
+   "the edited file has an error … unknown key(s): [packages]", "nothing
+   was written", "ctrl+e reopens the edit" and the copy's path; the
+   store config on disk does NOT carry the bad edit.
+3. `^e` again: vi reopens the SAME copy with the bad line in it. Remove
+   the line, :wq → "No changes" (the copy is back to the file's bytes;
+   nothing written, the copy is removed). `^q` → "byre: config
+   unchanged." and no kept-copy line.
+4. `^e`, add `apt = ["jq"]`, :wq → "Reloaded from file", the Packages
+   row shows jq, the store config carries it. `^q` → "byre: wrote …".
+5. Moved file: `^e`, and before :wq open a second `byre config` on the
+   same project in another terminal, change any row, `^s`, quit it. :wq → banner says the file changed on disk, "nothing was
+   written" and names the copy; the other writer's change is still in
+   the file. `^q` → a "did not apply is kept at <path>" line naming the
+   copy; the copy holds your edit.
+6. Env value: Env vars → a (add) → key → Down → `^e` → vi on a
+   `byre-env-*.txt` file holding the value. Write `hello`, :wq → the
+   Value field shows `hello`, unsaved until Enter. `^e` again, add a
+   second line, :wq → "cannot keep", the field unchanged, the temp file
+   named (and named again at exit).
+7. Pickers render `none` exactly once, whatever the config says.
 
 ## Journey: firewall egress
 
@@ -1010,10 +1026,10 @@ source alone (the grok-v1 lesson). Tracked in TODO.md ("Maybe someday").
   login exists, so a loginless box must be skipped past the gate before
   probing agent env.
 - `byre: wrote <path>` on `^q` after a `^e` edit is NOT a spurious save:
-  reportSaved compares open-time and quit-time BYTES, so a lasting external
-  edit reports written and a net-identical round trip reports unchanged.
-  The "config unchanged" step in the `^e` journey holds only because its
-  round-trip is net-identical -- don't file the other case as a bug.
+  reportSaved compares open-time and quit-time BYTES, so a lasting
+  published edit reports written and a net-identical session (an edit,
+  then another `^e` that reverts it) reports unchanged. Don't file the
+  first case as a bug.
 
 ### Teardown
 

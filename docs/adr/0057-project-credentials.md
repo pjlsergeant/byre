@@ -31,6 +31,13 @@
 > holding it. The lock file is created in `~/.byre`, so each writer
 > creates that directory first.
 >
+> The editor's `ctrl+e` handoff is a byre writer of the file too, in all
+> three editors: `$EDITOR` edits a private copy, and byre publishes the
+> copy's bytes under the lock that owns the file, only if the file is
+> still what the copy was taken from; otherwise nothing is written and
+> the copy is kept and named. Hand-editing the file outside byre, and any
+> writer that is not byre, is still outside the lock.
+>
 > An editor credential set or rekey is held to the editor's own drift
 > baseline, for all three editor targets (project, layer, global): the
 > compare-and-swap compares the file with the bytes the editor last knew,

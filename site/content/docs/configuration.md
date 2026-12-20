@@ -19,7 +19,10 @@ The editor shows one screen, organized the way `byre status` reports:
   (localhost-only unless you loudly choose otherwise), env vars, and --
   when a firewall skill is enabled -- the egress doors. A summary line
   at the top keeps the running total honest: `exposure: 6 env vars ·
-  network open`.
+  network open`. An env var's value opens in your `$EDITOR` with `^e`
+  and comes back to the field for Enter to keep; it is one line, so a
+  value with a line break, a tab or another control character is refused,
+  and the file your editor saved is kept, its path named.
 
 <!-- image-placeholder: config-grants-section -->
 
@@ -101,7 +104,16 @@ file -- so it hands you the repair instead: the file, and the line,
 column and key wherever it can pin them down. Where it can't, it says
 so by staying quiet about the position rather than guessing at one.
 byre's own saves cannot turn a loadable file into an unloadable one;
-only a hand edit gets you here.
+only a hand edit outside byre gets you here.
+
+`^e` on the main screen opens the whole file in your `$EDITOR`, and
+byre writes what you saved to the file when your editor exits.
+Your editor works on a copy: an edit that doesn't parse is not written
+(the message says why, and `^e` reopens your edit to fix it), and if
+something else changed the file while you were editing -- another
+`byre config`, a `byre credentials set` -- byre writes nothing, keeps
+your copy, and names its path when you quit `byre config`. Have unsaved
+changes on screen? Save or discard them first.
 
 The complete vocabulary, the cascade's merge rules, presets,
 and layers live in the

@@ -113,7 +113,10 @@ the rationale lives.
   and leaves the dotfiles copy stale, with no message. Read from the code,
   not run. Decide how byre treats symlinked host-owned config files in
   general (write through, refuse, or say so at save), then do it for every
-  writer. Left alone by the global-credentials work on purpose.
+  writer. Left alone by the global-credentials work on purpose. Includes
+  the config editor's `^e`: it used to depend on the text editor (some
+  write through a link, some replace it); since `^e` edits a copy that
+  byre publishes, it always replaces the link, as `^s` does.
 
 - [ ] (S) **Exclusive volume vs a sibling launched BEFORE the declaration**
   (field QA 2026-08-14, reproduced 2026-09-05): QA-PLAYBOOK worktrees 5a

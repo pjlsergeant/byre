@@ -240,8 +240,9 @@ rather than turn a loadable file into one a later load would refuse
 layer stub, a store copied to a new id -- write content byre already
 holds, never a splice into a file it has not read. `ctrl+e` is byre's
 own door out to `$EDITOR` mid-session, and that case IS inside the
-editor: the form is still open, so the reload reports the parse failure
-and points back at `ctrl+e` without discarding what is on screen.
+editor: `$EDITOR` edits a copy, and a copy that does not parse is never
+written. The form stays open on the file as it was, the message carries
+the parse error, and `ctrl+e` reopens the same copy to fix it.
 
 Implications:
 

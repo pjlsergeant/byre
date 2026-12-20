@@ -2,6 +2,15 @@
 
 > **Amended by ADR 0057**: credential writes ride tomldoc too, with the
 > compare-and-swap that ADR states.
+>
+> **Amended 2026-12-20**: one byre write does not ride tomldoc, the
+> editor's whole-file `ctrl+e` handoff. Its bytes are the user's own,
+> written in `$EDITOR` to a copy of the file; byre parses them (a copy
+> that does not parse is never written) and publishes them as written,
+> under the file's lock and only over an unmoved file (ADR 0057's
+> amendment), with no reconcile and no layer validation -- those fire on
+> the next structured save. A raw handoff that byre rewrote would no
+> longer be the user's edit.
 
 Decided 2026-07-25, grilled with the maintainer end-to-end. Three decisions
 that stand together:

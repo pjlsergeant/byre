@@ -393,6 +393,19 @@ what changed in the project store -- byre.config as a content diff (it
 applies on the next develop), every other file listed as
 added/changed/deleted.
 
+**The editor's `ctrl+e` hands `$EDITOR` a copy, never the file.** The
+copy starts from the bytes the editor last knew (a file that moved under
+the form refuses the handoff). On return byre parses the copy, runs the
+deferred setup, then under the lock that owns the file re-reads it and
+publishes the copy's bytes only if the file is still the snapshot --
+the editor's save path, minus the reconcile (ADR 0044's amendment). The
+published bytes become the form and its drift baseline at once. Any
+other outcome leaves the file, the form and the baseline as they were;
+a copy byre did not apply stays on disk and `byre config` names its path
+at exit. An `[env]` value's `ctrl+e` is the same shape at field size: a
+temp file whose contents come back into the field only if the
+single-line field holds them exactly.
+
 Raw blocks are symmetric across both layers byre controls
 (PRINCIPLES.md #3):
 

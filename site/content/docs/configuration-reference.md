@@ -46,8 +46,9 @@ edit a config that lived there. The one repo-side artifact is a
 
 byre saves a config file by writing a new file and renaming it into
 place, so a symlinked `~/.byre/default.config` or layer file becomes a
-plain file on byre's first save to it, and the file the symlink pointed
-at (a dotfiles copy, say) keeps its old content.
+plain file on byre's first save to it (an edit through the editor's `^e`
+included), and the file the symlink pointed at (a dotfiles copy, say)
+keeps its old content.
 
 ## Key reference
 

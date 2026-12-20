@@ -2,6 +2,24 @@
 
 ## unreleased
 
+- **`^e` in `byre config` edits a copy of the file.** Your `$EDITOR`
+  no longer opens the real config file. It edits a copy, and byre
+  writes your saved copy to the file when the editor exits -- under the
+  same lock as every other byre write to it, and only if nothing else
+  changed the file meanwhile (a `byre credentials set` from another
+  terminal used to be lost when the editor saved over it). If the file
+  did change, nothing is written and your copy is kept; `byre config`
+  names every kept copy when it exits. An edit that doesn't parse is no
+  longer written to the file: the message says why and `^e` reopens it.
+  Opening `^e` and quitting no longer sets up a never-configured
+  project. A symlinked config is now always replaced by a plain file on
+  an `^e` edit, as on `^s`. `site/content/docs/configuration.md`.
+- **`^e` on an env var's value opens your `$EDITOR`.** In Env vars, with
+  the Value field of a plain value focused, `^e` hands the value to your
+  editor and brings back what you save, for Enter to keep. The field is
+  one line: a value with a line break, a tab or another control
+  character is refused and the file is kept, its path named. Credential
+  values keep byre's own multiline box.
 - **Credentials can live in the global config.** `byre config --global`
   -> Env vars now offers the two encrypted kinds and rekey, as a project
   config does, and `byre credentials set|unset|rekey` take `--global`.
