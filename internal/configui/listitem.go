@@ -1470,7 +1470,7 @@ func contextDeclLine(cd config.ContextDecl) string {
 
 // onProseEditorClosed completes the [[context]] prose round-trip: read the
 // temp file back into the item draft and return to the item editor. The
-// whole-file ^e reload (onEditorClosed) is untouched — prosePath is what
+// whole-file ^e copy (onFileEditorClosed) is untouched — prosePath is what
 // routed here.
 func (m model) onProseEditorClosed(err error) model {
 	path := m.prosePath

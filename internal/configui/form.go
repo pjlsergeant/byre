@@ -24,16 +24,27 @@ import (
 	"github.com/pjlsergeant/byre/internal/skills"
 )
 
-// Run shows the interactive editor for cfg and returns whether the caller
-// should report the config as written: a ctrl+s save landed, or an $EDITOR
-// round-trip left the file NET-different from its open-time bytes (false = the
-// file ends as it began — untouched, or edited and restored — see
-// reportSaved). templates and agents populate the pickers. Saving happens
-// inside the UI (explicit ctrl+s), so the user can edit, save, and keep editing;
-// quitting never writes. prepare (nil = no-op) runs before the first write can
-// happen — an explicit save or the $EDITOR round-trip — so the caller can defer
-// creating the target's directory until the user actually commits: opening the
-// editor and quitting must leave no trace.
+// Result is what Run hands its caller when the editor closes.
+type Result struct {
+	// Saved reports whether the caller should report the config as written:
+	// a ctrl+s save landed, or the file ends NET-different from its open-time
+	// bytes (false = the file ends as it began -- untouched, or edited and
+	// restored -- see reportSaved).
+	Saved bool
+	// Kept names the temp files byre left on disk because their content was
+	// not applied (a ctrl+e copy that was refused or could not be published,
+	// an $EDITOR value the field could not hold). The caller prints one line
+	// per path so the hand edit can be recovered.
+	Kept []string
+}
+
+// Run shows the interactive editor for cfg. templates and agents populate
+// the pickers. Saving happens inside the UI (explicit ctrl+s, or a ctrl+e
+// copy byre publishes), so the user can edit, save, and keep editing;
+// quitting never writes. prepare (nil = no-op) runs before every write -- an
+// explicit save or a ctrl+e apply -- so the caller can defer creating the
+// target's directory until the user actually commits: opening the editor and
+// quitting must leave no trace.
 // guard, when non-nil, wraps every write in the caller's lock -- the lock
 // that belongs to the file being edited (a project store's setup lock, a
 // layer's lock, the global config's default lock).
@@ -43,19 +54,28 @@ import (
 // creds (nil = none) is the credential write path for this file: the Env
 // screen's credential kinds appear only where one exists, and every value
 // typed there rides it -- the editor encrypts nothing itself.
-func Run(title, filePath string, cfg config.Config, templates, agents, skillOpts []string, skillDescs map[string]string, inh Inherited, vols VolumeAdmin, creds CredentialAdmin, target Target, prepare func() error, guard func(func() error) error, roots hostexec.Roots, liveNote string) (bool, error) {
+// Result.Kept is filled on every return, the error return included.
+func Run(title, filePath string, cfg config.Config, templates, agents, skillOpts []string, skillDescs map[string]string, inh Inherited, vols VolumeAdmin, creds CredentialAdmin, target Target, prepare func() error, guard func(func() error) error, roots hostexec.Roots, liveNote string) (Result, error) {
 	m := newModel(title, filePath, cfg, templates, agents, skillOpts, skillDescs, inh, vols, target)
 	m.creds = creds
 	m.prepare = prepare
 	m.guard = guard
 	m.editorRoots = roots
 	m.liveNote = liveNote
-	fm, err := tea.NewProgram(m).Run()
+	fm, err := runProgram(m)
+	final, ok := fm.(model)
 	if err != nil {
-		return false, err
+		if ok {
+			return Result{Kept: final.kept}, err
+		}
+		return Result{}, err
 	}
-	return fm.(model).reportSaved(), nil
+	return Result{Saved: final.reportSaved(), Kept: final.kept}, nil
 }
+
+// runProgram runs the Bubble Tea program; a variable so a test can drive the
+// model without a terminal and see what Run hands back.
+var runProgram = func(m tea.Model) (tea.Model, error) { return tea.NewProgram(m).Run() }
 
 // fieldID identifies one editable row, in focus order.
 type fieldID int
@@ -303,7 +323,7 @@ type model struct {
 	dfPost  string // dockerfile_post lines
 
 	savedSig  string
-	savedOnce bool // disk was mutated at some point (ctrl+s or a real $EDITOR write)
+	savedOnce bool // byre wrote the file at some point (ctrl+s, a published ctrl+e copy, a credential write)
 	uiWrote   bool // a ctrl+s save landed — reportSaved is unconditionally true then
 
 	// openRaw/openErr snapshot filePath as the editor OPENED (Err non-nil =
@@ -312,17 +332,20 @@ type model struct {
 	openRaw []byte
 	openErr error
 
-	// prepare runs before anything can write filePath (ctrl+s save, $EDITOR);
+	// prepare runs before anything can write filePath (ctrl+s save, a ctrl+e apply);
 	// nil = no-op. The project editor passes Bootstrap here so an uninitialized
 	// project is enrolled in ~/.byre/projects only when a write actually lands
 	// (and re-runs it per write — see runPrepare).
 	prepare func() error
 
-	// preEditorRaw/preEditorErr snapshot filePath as ctrl+e hands it to
-	// $EDITOR (Err non-nil = it didn't exist); onEditorClosed compares to
-	// mark savedOnce only when the editor actually wrote.
-	preEditorRaw []byte
-	preEditorErr error
+	// fileEdit is the whole-file ctrl+e copy (fileedit.go): non-nil while
+	// $EDITOR has it (fileEditOpen, which routes editorClosedMsg) and while
+	// it is the pending edit a later ctrl+e reopens.
+	fileEdit     *fileCopy
+	fileEditOpen bool
+	// kept lists the temp files byre left on disk because their content was
+	// not applied; Run hands it to the caller, which names each path.
+	kept []string
 
 	mode  uiMode
 	focus int // form row (modeForm)
@@ -430,7 +453,7 @@ type model struct {
 	confirmOverwrite bool
 	forceSave        bool
 	// saveBase is the drift baseline: the file as this session last KNEW it
-	// (at open, after a ctrl+e reload, or after its own write). Distinct from
+	// (at open, or after its own write: a save or a published ctrl+e copy). Distinct from
 	// openRaw, which stays pinned at open time to answer reportSaved's
 	// net-change question.
 	saveBase    []byte
@@ -760,7 +783,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m.onProseEditorClosed(msg.err), nil
 		}
-		return m.onEditorClosed(msg.err), nil
+		if m.fileEditOpen {
+			return m.onFileEditorClosed(msg.err), nil
+		}
+		return m, nil
 	case tea.KeyMsg:
 		switch m.mode {
 		case modeList:
@@ -848,28 +874,9 @@ func (m model) updateForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+s":
 		return m.save(), nil
 	case "ctrl+e":
-		// Drop into $EDITOR on the whole config file (the way to reach the raw
-		// tier the UI doesn't edit). Require a clean state first: $EDITOR sees the
-		// on-disk file, so unsaved structured edits would be lost or clobbered.
-		if m.dirty() {
-			m.errMsg = "save (ctrl+s) or discard changes before editing the file in $EDITOR"
-			return m, nil
-		}
-		// $EDITOR writes the file directly, so the deferred store setup must
-		// land BEFORE it opens — vi can't create a file in a missing dir. The
-		// accepted cost: opening the raw editor and quitting without writing
-		// still enrolls; the alternative (a half-created store the editor
-		// can't write into) helps nobody.
-		var ok bool
-		if m, ok = m.runPrepare(); !ok {
-			return m, nil
-		}
-		// Snapshot the on-disk state so onEditorClosed can tell a real
-		// $EDITOR write from a look-and-quit — savedOnce must track writes
-		// that actually landed, not editor round-trips.
-		m.preEditorRaw, m.preEditorErr = hostopen.ReadFileBounded(m.filePath, m.followFile, config.MaxConfigBytes)
-		m.errMsg = ""
-		return m, openEditor(m.filePath, m.editorRoots)
+		// $EDITOR on a copy of the whole config file: the way to reach the
+		// raw tier the UI doesn't edit (fileedit.go).
+		return m.startFileEdit()
 	case "up", "shift+tab":
 		m.setFocus(m.focus - 1)
 		m.status = ""

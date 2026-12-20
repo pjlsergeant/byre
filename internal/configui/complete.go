@@ -23,8 +23,9 @@ type editorClosedMsg struct{ err error }
 
 // openEditor suspends the TUI and runs $EDITOR (falling back to vi) on
 // path, through the shared shell-semantics launcher (editorcmd). On exit,
-// editorClosedMsg triggers a reload from disk (or the prose round-trip,
-// when prosePath is set).
+// editorClosedMsg goes to whichever handoff opened it: the prose or
+// Dockerfile round-trip (prosePath), the env value (envEditPath) or the
+// whole-file copy (fileEditOpen).
 func openEditor(path string, roots hostexec.Roots) tea.Cmd {
 	cmd, err := editorcmd.Command(editorcmd.Resolve(), path, roots)
 	if err != nil {
@@ -38,71 +39,23 @@ func openEditor(path string, roots hostexec.Roots) tea.Cmd {
 	})
 }
 
-// onEditorClosed reloads the config from disk after $EDITOR exits, so any raw-tier
-// edits the user made by hand are reflected. A parse error (they left the file
-// invalid) is surfaced without discarding what's on screen.
-func (m model) onEditorClosed(err error) model {
-	m.mode = modeForm
-	if err != nil {
-		m.errMsg = "editor: " + err.Error()
-		return m
-	}
-	// Did the editor land a mutation? Compare against the ctrl+e snapshot —
-	// savedOnce feeds Run's saved return (and the caller's wrote/unchanged
-	// report), so it must track disk, not the round-trip. Checked before the
-	// parse: a written-but-invalid file was still written. A file DELETED in
-	// the editor is a mutation too — reporting it "unchanged" would tell the
-	// user their config is intact when it is gone.
-	// Absence is only ever fs.ErrNotExist: any OTHER read error (permissions,
-	// I/O) proves nothing about a write landing, so it sets none of the flags
-	// — the ParseFile below fails on the same unreadable file and surfaces it.
-	raw, rerr := hostopen.ReadFileBounded(m.filePath, m.followFile, config.MaxConfigBytes)
-	created := rerr == nil && errors.Is(m.preEditorErr, fs.ErrNotExist)
-	changed := rerr == nil && m.preEditorErr == nil && !bytes.Equal(raw, m.preEditorRaw)
-	deleted := errors.Is(rerr, fs.ErrNotExist) && m.preEditorErr == nil
-	if created || changed || deleted {
-		m.savedOnce = true
-	}
-	cfg, perr := config.ParseFile(m.filePath, m.followFile)
-	if perr != nil {
-		m.errMsg = "file has an error after editing (fix it and ctrl+e again): " + perr.Error()
-		return m
-	}
-	m = m.loadConfig(cfg)
-	// The $EDITOR edit came through byre's OWN ctrl+e flow and is now the
-	// model's state: it is not another session's drift, so it becomes the
-	// save baseline. Without this the next ctrl+s prompted to overwrite the
-	// user's own accepted edit.
-	m.saveBase, m.saveBaseErr = raw, rerr
-	m.errMsg = ""
-	m.status = "Reloaded from file"
-	if deleted {
-		// Say what actually happened — the empty form below is the file's
-		// true (absent) state, not a glitch.
-		m.status = "Reloaded — the file was deleted in the editor"
-	}
-	return m
-}
-
 // ---- save / assemble / dirty -----------------------------------------------
 
 // reportSaved is Run's saved return: whether the caller should say "wrote
 // <path>" (true) or "byre: config unchanged." (false). A ctrl+s save always
-// reports true — the user asked for that write. $EDITOR mutations report by
-// NET content instead: a round-trip that ends byte-identical to the open-time
-// file (a bad line edited in, then fixed back out) leaves nothing changed,
-// and reporting "wrote" for it contradicted the on-disk truth (QA playbook
-// finding 2026-07-18, fixed 2026-07-22). A file created or deleted while the
-// editor was open is a real mutation and still reports true.
+// reports true — the user asked for that write. Every other write (a
+// published ctrl+e copy, a credential write) reports by NET content instead:
+// a session that ends byte-identical to the open-time file (a bad line
+// edited in, then fixed back out) leaves nothing changed, and "wrote" for it
+// would contradict the on-disk truth. A file created or deleted during the
+// session is a real mutation and still reports true.
 func (m model) reportSaved() bool {
 	if m.uiWrote {
 		return true
 	}
 	// No savedOnce shortcut here: "unchanged" must be POSITIVELY established
-	// from the endpoints, never assumed. An $EDITOR session that changed the
-	// file and left it unreadable sets no mutation flag (onEditorClosed can't
-	// prove the write), and a shortcut on savedOnce reported that session
-	// "unchanged".
+	// from the endpoints, never assumed: the file can change under the
+	// session by a writer that sets no flag here.
 	raw, err := hostopen.ReadFileBounded(m.filePath, m.followFile, config.MaxConfigBytes)
 	switch {
 	case err == nil && m.openErr == nil:
@@ -130,7 +83,7 @@ func (m model) reportSaved() bool {
 const savedStatus = "Saved ✓"
 
 // runPrepare runs the deferred store setup, shared by every path that is about
-// to write filePath (ctrl+s save, the $EDITOR shell-out). A failure lands in
+// to write filePath (ctrl+s save, a ctrl+e apply). A failure lands in
 // errMsg and reports false. Deliberately re-run on every write, not once: the
 // hook (Bootstrap) is idempotent, and each run re-ensures the store dir AND
 // its path record together — a one-shot hook would let a later write's own

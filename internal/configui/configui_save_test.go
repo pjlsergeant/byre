@@ -149,7 +149,7 @@ func TestPrepareRunsBeforeSaveWrites(t *testing.T) {
 	}
 }
 
-func TestPrepareErrorBlocksSaveAndEditor(t *testing.T) {
+func TestPrepareErrorBlocksSave(t *testing.T) {
 	store := filepath.Join(t.TempDir(), "store")
 	path := filepath.Join(store, "byre.config")
 	m := newModel("t", path, config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
@@ -166,15 +166,7 @@ func TestPrepareErrorBlocksSaveAndEditor(t *testing.T) {
 		t.Fatalf("failed save left state behind: %v", err)
 	}
 
-	// ctrl+e hands the file to $EDITOR, which writes it directly — the same
-	// gate applies before the editor may open.
-	mm, cmd := m.updateForm(tea.KeyMsg{Type: tea.KeyCtrlE})
-	if cmd != nil {
-		t.Fatal("ctrl+e must not open $EDITOR when prepare fails")
-	}
-	if got := mm.(model).errMsg; !strings.Contains(got, "cannot enroll") {
-		t.Fatalf("ctrl+e prepare error not surfaced: %q", got)
-	}
+	// ctrl+e's apply hits the same gate: TestFileEditPrepareFailureStopsTheApplyNotTheEditor.
 }
 
 // A save the validator refuses never becomes a write, so it must not run
@@ -202,45 +194,6 @@ func TestSaveValidationFailureSkipsPrepare(t *testing.T) {
 	}
 	if _, err := os.Stat(store); !os.IsNotExist(err) {
 		t.Fatalf("refused save left state behind: %v", err)
-	}
-}
-
-// savedOnce must track writes that actually landed in the $EDITOR round-trip:
-// created or changed → saved; look-and-quit → not.
-func TestEditorRoundTripMarksSavedOnlyOnWrite(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "byre.config")
-	m := newModel("t", path, config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
-
-	// Look-and-quit on a not-yet-existing file: nothing written.
-	m.preEditorRaw, m.preEditorErr = os.ReadFile(path)
-	if got := m.onEditorClosed(nil); got.savedOnce {
-		t.Fatal("no write must not mark savedOnce")
-	}
-	// $EDITOR created the file: that IS the first write.
-	if err := os.WriteFile(path, []byte("agent = \"none\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got := m.onEditorClosed(nil); !got.savedOnce {
-		t.Fatal("a landed $EDITOR write must mark savedOnce")
-	}
-	// Re-open on the now-existing file, quit without changing it: not a write.
-	m.preEditorRaw, m.preEditorErr = os.ReadFile(path)
-	if got := m.onEditorClosed(nil); got.savedOnce {
-		t.Fatal("an unchanged file must not mark savedOnce")
-	}
-	// Deleted inside the editor: a mutation — "config unchanged" would claim
-	// the config is intact when it is gone.
-	m.preEditorRaw, m.preEditorErr = os.ReadFile(path)
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	got := m.onEditorClosed(nil)
-	if !got.savedOnce {
-		t.Fatal("a deletion in the editor must mark savedOnce")
-	}
-	if !strings.Contains(got.status, "deleted") {
-		t.Fatalf("deletion must be named in the status, got %q", got.status)
 	}
 }
 
@@ -620,67 +573,9 @@ func TestSaveSourcesMultiSubtable(t *testing.T) {
 	})
 }
 
-// reportSaved (Run's saved return) judges $EDITOR-only sessions by NET
-// content: an edit round-trip that ends byte-identical to the open-time file
-// must report "unchanged" — the QA playbook's ^e journey edits a bad line in
-// and back out, and "wrote <path>" for that contradicted the on-disk truth.
-// A ctrl+s save reports written
-// unconditionally; a lasting $EDITOR change reports written.
-func TestReportSavedEditorNetNoop(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "byre.config")
-	orig := []byte("agent = \"none\"\n")
-	if err := os.WriteFile(path, orig, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	m := newModel("t", path, config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
-
-	// $EDITOR writes a bad line, the UI reloads, a second $EDITOR fixes it
-	// back: savedOnce is true (real writes landed) but the net content is the
-	// open-time bytes — reportSaved must say unchanged.
-	m.preEditorRaw, m.preEditorErr = os.ReadFile(path)
-	if err := os.WriteFile(path, []byte("agent = \"none\"\npackages = [\"x\"]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	m = m.onEditorClosed(nil)
-	m.preEditorRaw, m.preEditorErr = os.ReadFile(path)
-	if err := os.WriteFile(path, orig, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	m = m.onEditorClosed(nil)
-	if !m.savedOnce {
-		t.Fatal("precondition: the round-trip's writes must mark savedOnce")
-	}
-	if m.reportSaved() {
-		t.Fatal("a net-identical $EDITOR round-trip must report unchanged")
-	}
-
-	// A LASTING $EDITOR change reports written.
-	lasting := m
-	lasting.preEditorRaw, lasting.preEditorErr = os.ReadFile(path)
-	if err := os.WriteFile(path, []byte("agent = \"claude\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	lasting = lasting.onEditorClosed(nil)
-	if !lasting.reportSaved() {
-		t.Fatal("a lasting $EDITOR change must report written")
-	}
-
-	// ctrl+s reports written unconditionally, net content notwithstanding.
-	if err := os.WriteFile(path, orig, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	saved := m
-	saved.uiWrote = true
-	if !saved.reportSaved() {
-		t.Fatal("a ctrl+s save must always report written")
-	}
-}
-
 // A read failure that is NOT absence (permissions, I/O) must not masquerade
 // as created/deleted: reportSaved degrades to the coarse truth (writes landed
-// this session) instead of comparing against bytes it couldn't read, and
-// onEditorClosed sets no mutation flag it can't prove.
+// this session) instead of comparing against bytes it couldn't read.
 func TestReportSavedUnreadableEdgesDegradeCoarse(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "byre.config")
@@ -697,20 +592,20 @@ func TestReportSavedUnreadableEdgesDegradeCoarse(t *testing.T) {
 		t.Fatal("an unreadable open endpoint must degrade to reporting written")
 	}
 
-	// onEditorClosed: a non-absence pre-editor error plus a readable file is
-	// NOT proof of creation — savedOnce must stay unset.
+	// A baseline that failed to read for a non-absence reason proves nothing
+	// about the file: ctrl+e refuses to start a copy from it.
 	clean := newModel("t", path, config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
-	clean.preEditorRaw, clean.preEditorErr = nil, errors.New("permission denied")
-	if got := clean.onEditorClosed(nil); got.savedOnce {
-		t.Fatal("a non-absence read error must not count as a landed write")
+	clean.saveBase, clean.saveBaseErr = nil, errors.New("permission denied")
+	mm, cmd := clean.updateForm(tea.KeyMsg{Type: tea.KeyCtrlE})
+	if cmd != nil || !strings.Contains(mm.(model).errMsg, ErrDrift.Error()) {
+		t.Fatalf("ctrl+e on an unknown baseline must refuse: %q", mm.(model).errMsg)
 	}
 }
 
-// An $EDITOR session that changes the file and leaves it UNREADABLE sets no
-// mutation flag — but the quit report must not call that "unchanged": the
-// readability transition itself is observable. The
-// unreadable quit endpoint is simulated by replacing the file with a
-// directory (EISDIR: a non-absence read failure that works under any uid).
+// A file that ends the session UNREADABLE must not be called "unchanged":
+// the readability transition itself is observable. Another writer replaces
+// the file with a directory (EISDIR: a non-absence read failure that works
+// under any uid).
 func TestReportSavedUnreadableQuitEndpointReportsWritten(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "byre.config")
@@ -718,20 +613,12 @@ func TestReportSavedUnreadableQuitEndpointReportsWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := newModel("t", path, config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
-
-	// $EDITOR breaks the file: onEditorClosed can't prove a write landed…
-	m.preEditorRaw, m.preEditorErr = os.ReadFile(path)
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(path, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	m = m.onEditorClosed(nil)
-	if m.savedOnce {
-		t.Fatal("precondition: an unreadable post-editor file must not set savedOnce")
-	}
-	// …but quit must still report written, never "config unchanged."
 	if !m.reportSaved() {
 		t.Fatal("readable→unreadable across the session must report written")
 	}

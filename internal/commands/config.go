@@ -221,11 +221,17 @@ func Config(s Streams, projectDir string, global bool, layer string) error {
 	if liveProject && boxRunningForEdit(livePaths, cur) {
 		liveNote = EditorLiveBoxNote
 	}
-	saved, err := runConfigEditor(title, path, cur, templates, agents, skillOpts, skillDescs, inh, vols, creds, target, prepare, guard, editorRoots, liveNote)
+	res, err := runConfigEditor(title, path, cur, templates, agents, skillOpts, skillDescs, inh, vols, creds, target, prepare, guard, editorRoots, liveNote)
+	// The editor leaves a temp file on disk only when its content was not
+	// applied; naming each one is the only way back to that hand edit, so it
+	// prints on the error return too.
+	for _, p := range res.Kept {
+		fmt.Fprintf(s.Err, "byre: %s %s\n", EditorKeptCopyNote, p)
+	}
 	if err != nil {
 		return err
 	}
-	if !saved {
+	if !res.Saved {
 		fmt.Fprintln(s.Err, "byre: config unchanged.")
 		return nil
 	}
@@ -254,6 +260,10 @@ const (
 	EditorLiveBoxNote    = "box running -- changes apply at next launch"
 	EditorSaveLiveClause = "a box is running; changes apply at the next develop."
 )
+
+// EditorKeptCopyNote fronts the path of each $EDITOR temp file the config
+// editor left on disk because byre did not apply it.
+const EditorKeptCopyNote = "an $EDITOR edit byre did not apply is kept at"
 
 // boxRunningForEdit probes whether a session is live for this worktree.
 //

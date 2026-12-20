@@ -68,21 +68,25 @@ func defaultConfigHas(home, fragment string) func() bool {
 	}
 }
 
+// The guard handed to the --global editor is the default lock. configui runs
+// both of its writes inside that one guard -- the ctrl+s save and the ctrl+e
+// copy's publish (TestFileEditPublishes pins the apply entering it once) --
+// so this pins the lock for both.
 func TestGlobalEditorSaveTakesTheDefaultLock(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("BYRE_HOME", home)
 	var wrote atomic.Bool
 	old := runConfigEditor
 	t.Cleanup(func() { runConfigEditor = old })
-	runConfigEditor = func(_, _ string, _ config.Config, _, _, _ []string, _ map[string]string, _ configui.Inherited, _ configui.VolumeAdmin, _ configui.CredentialAdmin, _ configui.Target, prepare func() error, guard func(func() error) error, _ hostexec.Roots, _ string) (bool, error) {
+	runConfigEditor = func(_, _ string, _ config.Config, _, _, _ []string, _ map[string]string, _ configui.Inherited, _ configui.VolumeAdmin, _ configui.CredentialAdmin, _ configui.Target, prepare func() error, guard func(func() error) error, _ hostexec.Roots, _ string) (configui.Result, error) {
 		if guard == nil {
 			t.Error("the --global editor was handed no save guard")
-			return false, nil
+			return configui.Result{}, nil
 		}
 		if err := prepare(); err != nil {
-			return false, err
+			return configui.Result{}, err
 		}
-		return true, guard(func() error { wrote.Store(true); return nil })
+		return configui.Result{Saved: true}, guard(func() error { wrote.Store(true); return nil })
 	}
 	assertWaitsOnDefaultLock(t, home, func(s Streams) error {
 		return Config(s, t.TempDir(), true, "")
@@ -121,7 +125,7 @@ func TestGlobalEditorGetsTheGlobalCredentialWritePath(t *testing.T) {
 	t.Setenv("BYRE_HOME", home)
 	old := runConfigEditor
 	t.Cleanup(func() { runConfigEditor = old })
-	runConfigEditor = func(_, path string, _ config.Config, _, _, _ []string, _ map[string]string, _ configui.Inherited, _ configui.VolumeAdmin, creds configui.CredentialAdmin, _ configui.Target, prepare func() error, guard func(func() error) error, _ hostexec.Roots, _ string) (bool, error) {
+	runConfigEditor = func(_, path string, _ config.Config, _, _, _ []string, _ map[string]string, _ configui.Inherited, _ configui.VolumeAdmin, creds configui.CredentialAdmin, _ configui.Target, prepare func() error, guard func(func() error) error, _ hostexec.Roots, _ string) (configui.Result, error) {
 		if creds == nil {
 			t.Fatal("the --global editor was handed no credential write path")
 		}
@@ -129,13 +133,13 @@ func TestGlobalEditorGetsTheGlobalCredentialWritePath(t *testing.T) {
 			t.Fatalf("credential admin aims at %q with disclosure %q", creds.File(), creds.Disclosure())
 		}
 		if err := prepare(); err != nil {
-			return false, err
+			return configui.Result{}, err
 		}
 		res, err := creds.Set(configui.CredentialWrite{Key: "K", Kind: credentials.KindEnv, Value: []byte("v"), Passphrase: "pw", Base: configui.CredentialBase{Err: fs.ErrNotExist}})
 		if err != nil {
 			t.Fatalf("editor credential set: %v", err)
 		}
-		return true, guard(func() error {
+		return configui.Result{Saved: true}, guard(func() error {
 			return configui.Save(path, true, config.Config{EnvFromHost: map[string]string{"K": res.Row}, Apt: []string{"jq"}}, res.File, nil, false)
 		})
 	}
