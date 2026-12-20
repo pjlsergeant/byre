@@ -387,6 +387,14 @@ baseline at the time of the handoff and is never refreshed.
   every return, the error return included (its result grows from
   `(bool, error)` to carry it), and the caller prints one line per path.
   The files live in the process temp directory.
+- Before reopening, byre checks the held copy is still a regular file.
+  Missing: the pending edit is dropped, its path leaves the recovery list,
+  nothing opens, and the next `ctrl+e` starts fresh. Present but not
+  openable: nothing opens, and it stays pending and listed.
+- A copy byre means to remove but cannot (no-change, published, an
+  accepted env value) is still on disk, so it joins the recovery list.
+  The exit line therefore speaks of a file byre did not apply OR could
+  not remove.
 - After the moved-file row there is nothing to retry: the snapshot is
   stale for good and the baseline no longer matches the disk, so the next
   `ctrl+e` is refused at the handoff. Quit and reopen.
@@ -398,7 +406,6 @@ what it accepts today, and those rules fire where they fire today, on the next s
 
 **Reporting.** `reportSaved` is unchanged: `uiWrote`, else net content
 against the file as the session opened it. The plan does not redefine it.
-`savedOnce` is set when byre publishes.
 
 **The setup step.** `runPrepare` moves from before `$EDITOR` opens to the
 apply. A look-and-quit, a no-change round trip and a parse failure no
