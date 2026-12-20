@@ -793,3 +793,80 @@ func TestCredentialInjectDoneWhileRunningStillDelivers(t *testing.T) {
 		t.Fatalf("nothing to deliver to, yet an exec ran: %v", f.execInputs)
 	}
 }
+
+// A credential in the GLOBAL config, end to end over the real cascade: a
+// default.config on disk with its own [credentials] block, resolved the way
+// develop resolves (not a hand-built group), unlocks under its passphrase and
+// reaches the delivered stream; the plan line names the file as `default`.
+// A project that turns the key off with `KEY = ""` spends no passphrase on it.
+func TestDevelopDeliversAGlobalCredential(t *testing.T) {
+	setGlobal := func(t *testing.T, proj string) {
+		t.Helper()
+		passphraseSeam(t, "global-pw", "global-pw", "sk-or-global")
+		var errBuf bytes.Buffer
+		if err := CredentialsSet(ttyStreams(&errBuf), proj, "OPENROUTER_KEY", false, true, ""); err != nil {
+			t.Fatalf("global set: %v", err)
+		}
+	}
+
+	t.Run("delivered", func(t *testing.T) {
+		p, proj := testPaths(t)
+		writeStoreConfig(t, proj, "")
+		setGlobal(t, proj)
+		rv, err := resolve(p, proj, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rv.credFiles) != 1 || rv.credFiles[0].Label != "default" {
+			t.Fatalf("the cascade's credential groups = %+v, want one from default", rv.credFiles)
+		}
+		calls, _ := passphraseSeam(t, "global-pw")
+		var errBuf bytes.Buffer
+		f := &fakeRunner{liveSecond: map[string][]string{workdirLabel(p): {"cid-live"}}}
+		if err := develop(f, ttyStreams(&errBuf), p, rv, false, CredentialAsk); err != nil {
+			t.Fatal(err)
+		}
+		if *calls != 1 {
+			t.Fatalf("passphrase prompts = %d, want 1", *calls)
+		}
+		if out := errBuf.String(); !strings.Contains(out, "unlocking credentials: default (1)") {
+			t.Fatalf("the plan line must name the global file: %s", out)
+		}
+		inject := ""
+		for _, e := range f.execInputs {
+			if strings.Contains(e, "bounded") {
+				inject = e
+			}
+		}
+		if !strings.Contains(inject, "item OPENROUTER_KEY") || !strings.Contains(inject, base64.StdEncoding.EncodeToString([]byte("sk-or-global"))) {
+			t.Fatalf("the global value did not reach the delivered stream: %q", inject)
+		}
+	})
+
+	t.Run("project turns it off", func(t *testing.T) {
+		p, proj := testPaths(t)
+		setGlobal(t, proj)
+		writeStoreConfig(t, proj, "[env_from_host]\nOPENROUTER_KEY = \"\"\n")
+		rv, err := resolve(p, proj, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rv.credFiles) != 0 {
+			t.Fatalf("a disabled global row must not be a credential group: %+v", rv.credFiles)
+		}
+		calls, _ := passphraseSeam(t) // any prompt fails the test
+		var errBuf bytes.Buffer
+		f := &fakeRunner{liveSecond: map[string][]string{workdirLabel(p): {"cid-live"}}}
+		if err := develop(f, ttyStreams(&errBuf), p, rv, false, CredentialAsk); err != nil {
+			t.Fatal(err)
+		}
+		if *calls != 0 || strings.Contains(errBuf.String(), "unlocking credentials") {
+			t.Fatalf("a disabled global credential cost a passphrase: calls=%d\n%s", *calls, errBuf.String())
+		}
+		for _, e := range f.execInputs {
+			if strings.Contains(e, "OPENROUTER_KEY") {
+				t.Fatalf("a disabled global credential was delivered: %q", e)
+			}
+		}
+	})
+}
