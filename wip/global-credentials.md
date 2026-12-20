@@ -302,3 +302,136 @@ any change to how many passphrases a launch asks for, and any opt-in
 7. **The glossary term stays "Project credentials"**, definition widened.
 8. **Plan review**: Codex (continuing) and Ergo (fresh) on the corrected
    plan. **Code review**: Codex, Zai, minimax, kimi.
+
+## Addition (Pete, 2026-12-20): `ctrl+e` **[proposed, awaiting Codex sign-off]**
+
+Two rulings made after the code review of the work above. Both are editor
+changes in `internal/configui`; neither changes a file format or the CLI.
+
+### A. Whole-file `ctrl+e` works on a copy
+
+**Today.** In the form, `ctrl+e` hands `$EDITOR` the real config file
+(`form.go`, `openEditor(m.filePath, ...)`). The text editor writes it
+directly, outside every lock. If another byre command writes that file while
+the text editor is open (for the global config: `byre credentials set
+--global` from any terminal), the text editor's save puts the old contents
+back and the other write is lost without a word from byre. On return,
+`onEditorClosed` adopts whatever is on disk as the new baseline, so the
+editor's own moved-file check cannot see it either. True of all three
+editors (project, layer, global).
+
+**After.** `$EDITOR` never opens the real file.
+
+1. `ctrl+e` (clean form only, as today) reads the real file with the reader
+   the form already uses and writes those bytes to a private temp file
+   (`hostopen.PlainCreateTemp("", "byre-config-*.toml", hostopen.ProcessTemp)`,
+   the same call the Dockerfile and context handoffs use). A file that does
+   not exist yet gives an empty copy. The bytes read are kept as the
+   handoff snapshot.
+2. `$EDITOR` opens the copy. `editorRoots` is passed as today.
+3. When `$EDITOR` exits, byre reads the copy back (bounded by
+   `config.MaxConfigBytes`) and decides, in this order:
+   - `$EDITOR` failed: error shown, nothing written, copy removed.
+   - Copy is byte-identical to the snapshot: nothing written, status says
+     nothing changed, copy removed.
+   - Copy does not parse (`config.Parse` on the bytes, same strictness as
+     the file loader): nothing written. The copy is KEPT as the pending
+     edit; the message carries the parse error and says `ctrl+e` reopens
+     the edit. The next `ctrl+e` reopens that kept copy, not a fresh one.
+     `esc`/quit with a pending edit goes through the existing discard
+     confirm, and discarding removes the copy.
+   - Otherwise apply, inside the editor's write guard (the lock that owns
+     this file): re-read the real file; if it differs from the snapshot
+     (bytes, or existence), refuse with `ErrDrift` and the same "nothing was
+     written; quit and reopen" sentence the credential refusal uses, plus
+     the path of the kept copy so the hand edit is not lost. If it matches,
+     publish the copy's bytes with the same publish call `Save` uses, then
+     capture the new baseline inside the guard, load the parsed config into
+     the form, and report "Reloaded from file".
+4. The deferred setup step (`runPrepare`, which creates the store directory
+   and enrolls) moves from before `$EDITOR` opens to just before the apply.
+   A look-and-quit therefore no longer enrolls a project; the comment at
+   that call site describing the old cost is replaced.
+5. `savedOnce` / `reportSaved` keep their meaning: a write byre published
+   counts; a no-change round trip does not. The "deleted in the editor"
+   branch goes away, because deleting the copy is not deleting the config;
+   a deleted or unreadable copy is an error with nothing written.
+
+**Consequences to state, not hide.**
+- A config that is a symlink used to stay a symlink through `ctrl+e`
+  (the text editor wrote through it). It now goes through byre's publish,
+  which replaces the link with a plain file, the same as `ctrl+s`. The
+  TODO.md entry on symlinked configs gains this case.
+- A hand edit that does not parse is no longer written to the real file.
+  Before, the broken file landed and the next launch failed on it.
+- The copy lives in the process temp directory with `CreateTemp`'s private
+  mode. It holds what the config file holds: encrypted credential rows, never
+  a decrypted value.
+- Hand-editing the file outside byre is still outside the lock. The ADR
+  amendment says so in one sentence.
+
+**Implementer rules.**
+- The apply compares against the HANDOFF snapshot, not `saveBase`. They are
+  equal when `ctrl+e` starts (the form is clean) but naming the snapshot
+  keeps the check honest if that ever changes.
+- No prompt and no `$EDITOR` run inside the guard. The guard wraps only
+  re-read, compare, publish, baseline.
+- The prose and Dockerfile handoffs (`prosePath`) are untouched. The new
+  state needs its own field so `editorClosedMsg` routing stays unambiguous.
+- Removing a temp file uses `hostopen.PlainRemove(path, hostopen.ByreCreated)`.
+
+### B. `ctrl+e` on any env value
+
+**Today.** In the env item editor `ctrl+e` acts only on a credential row,
+where it opens byre's built-in multi-line box (a secret must never reach a
+temp file). On an ordinary `[env]` value it does nothing.
+
+**After.** With the value field of an ordinary env row focused (literal
+`[env]` value: not a credential scheme, not a host-reference scheme),
+`ctrl+e` writes the current value to a temp file (`byre-env-*.txt`), opens
+`$EDITOR`, and reads it back into the field, still unaccepted: `enter`/`^s`
+accept it and `esc` discards it, as for typing. One trailing newline is the
+file's terminator and is dropped, as in `onTextEditorClosed`. The help line
+names `^e  $EDITOR` in the wording the other screens use. Credential rows
+keep the built-in box. Host-reference rows (`env:`, `file:`, `git:` ...) are
+unchanged.
+
+**Open point the implementer settles first, and reports before coding if the
+answer is awkward:** what an `[env]` value containing a line break does end
+to end (config validation, the Dockerfile generator). If such a value is
+valid, the item editor holds it as a multi-line draft shown as a block (the
+way context prose is shown) and refuses typing into the single-line field
+with a pointer to `^e`, the pattern the credential row already uses. If it
+is rejected somewhere, `ctrl+e` returning one shows that rule's error and
+leaves the field as it was.
+
+### Tests
+
+- Apply path: copy edited, real file unchanged meanwhile -> real file has
+  the edit, baseline moved, guard was entered exactly once.
+- Moved file: real file rewritten between handoff and close -> refusal
+  wraps `ErrDrift`, real file holds the other writer's bytes untouched, the
+  kept copy still holds the hand edit.
+- No-change round trip: nothing written, guard not entered, `reportSaved`
+  false, prepare not run.
+- Unparseable copy: real file untouched, error names the parse failure,
+  second `ctrl+e` reopens the same copy.
+- Global editor: the guard used is the default lock (through the existing
+  seam in `internal/commands`).
+- Env value: `ctrl+e` on a literal value round-trips through the fake
+  editor; on a credential row it still opens the built-in box; on a
+  host-reference row it does nothing.
+- A gated TUI test drives real `ctrl+e` with `EDITOR` set to a script, for
+  the whole-file path and the env value path.
+
+### Docs
+
+ADR 0057 amendment (the `ctrl+e` and hand-edit sentence), `docs/ARCHITECTURE.md`
+where it describes the editor's raw handoff, the user docs that mention
+`ctrl+e`, `docs/QA-PLAYBOOK.md`, `TODO.md` symlink entry, `CHANGES.md`.
+
+### Build order
+
+1. A: copy-and-apply for the whole-file handoff, with its tests.
+2. B: env value handoff, with its tests.
+3. Docs.
