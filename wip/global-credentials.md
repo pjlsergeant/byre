@@ -303,7 +303,7 @@ any change to how many passphrases a launch asks for, and any opt-in
 8. **Plan review**: Codex (continuing) and Ergo (fresh) on the corrected
    plan. **Code review**: Codex, Zai, minimax, kimi.
 
-## Addition (Pete, 2026-12-20): `ctrl+e` **[proposed; answers Codex rounds 1 and 2]**
+## Addition (Pete, 2026-12-20): `ctrl+e` **[Codex round 3: part A clean; part B's one required change applied]**
 
 Two rulings made after the code review of the work above. Both are editor
 changes in `internal/configui`; neither changes a file format or the CLI.
@@ -442,16 +442,18 @@ text looks like: an `[env]` string that begins `env:` is still a literal),
 exactly one trailing newline dropped, still unaccepted: `enter`/`^s` accept
 and `esc` discards, as for typing. The read is bounded
 (`config.MaxConfigBytes`). The single-line field cannot hold a tab or any
-other control character (its widget turns them into spaces), so a returned
-value containing one is REJECTED: the field keeps what it had and the
-message names the rule. On a rejection, a read failure, an over-size file
+other control character (its widget turns them into spaces), and it drops others (U+FFFD, bytes that are not valid UTF-8). The rule is
+therefore general: the returned value is ACCEPTED only if the field, once
+set, holds exactly the returned bytes. Otherwise it is REJECTED: the field
+is put back to what it had and the message says the value holds characters
+this field cannot keep. On a rejection, a read failure, an over-size file
 or an `$EDITOR` error the temp file is kept and its path named (and joins
 the recovery list above); it is removed only when its value went into the
 field. The help line names `^e  $EDITOR` as the
 other screens do. Credential rows keep the built-in box. Host rows (`git:`,
 `env:`, `tz:`, `cwd:`, disabled) are unchanged.
 
-**Line breaks: AWAITING PETE.** Codex found (round 1) that an `[env]` value
+**Line breaks: AWAITING PETE (until he rules, the general rule above rejects them, which is option (a) without the TODO entry).** Codex found (round 1) that an `[env]` value
 with a line break is accepted by the config but does not arrive intact:
 the Dockerfile generator writes it with Go's `%q` (`gen.go:450`), which
 Docker reads as a literal backslash and `n`; and opening such a value in
@@ -498,7 +500,7 @@ Whole file:
 
 Env value:
 - Literal value round-trips through a fake editor; an empty value; text that looks like a scheme.
-- A returned tab or other control character is rejected, field unchanged,
+- A returned tab, control character, U+FFFD or invalid UTF-8 is rejected, field unchanged,
   temp file kept. `$EDITOR` error, unreadable and over-size file likewise.
 - Credential row still opens the built-in box; host rows do nothing; the
   key field does nothing.
