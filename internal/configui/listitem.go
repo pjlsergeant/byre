@@ -911,6 +911,9 @@ func (m model) updateItem(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.prosePath = f.Name()
 			return m, openEditor(m.prosePath, m.editorRoots)
 		}
+		if m.envValueEditable() {
+			return m.startEnvEdit()
+		}
 	case "ctrl+s":
 		// Global save: accept the open item first — a ^s that silently dropped
 		// the row being typed would be lossy — then write the file. An invalid
@@ -2042,6 +2045,10 @@ func (m model) viewItem() string {
 	case m.listField == fContext && m.itemMode == 0:
 		// Inline prose is edited only in the user's editor; the help line
 		// names it the way every screen that opens $EDITOR does.
+		hint = helpLine("tab", "next", "←/→", strings.ToLower(m.itemModeLabel), "^e", "$EDITOR", "enter", "accept", "^s", "save", "esc", "cancel")
+	case m.listField == fEnv && m.itemMode == schemeValue:
+		// The literal's value field opens the user's editor, named as on
+		// every screen that does.
 		hint = helpLine("tab", "next", "←/→", strings.ToLower(m.itemModeLabel), "^e", "$EDITOR", "enter", "accept", "^s", "save", "esc", "cancel")
 	case m.listField == fMounts:
 		hint = helpLine("tab", "next", "→", "accept suggestion", "←/→", "mode", "enter", "accept", "^s", "save", "esc", "cancel")

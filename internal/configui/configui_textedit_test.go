@@ -151,8 +151,8 @@ func TestEditedDockerfileBlockKeepsItsShape(t *testing.T) {
 }
 
 // Every screen where ^e opens the user's editor names it the same way in its
-// help line: the whole-file form, [[context]] inline prose, and the
-// Dockerfile overlays.
+// help line: the whole-file form, [[context]] inline prose, an [env] value,
+// and the Dockerfile overlays.
 func TestEditorKeyIsNamedAlikeEverywhere(t *testing.T) {
 	m := newModel("t", filepath.Join(t.TempDir(), "x.config"), config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetProject)
 	m.width, m.height = 120, 40
@@ -160,9 +160,13 @@ func TestEditorKeyIsNamedAlikeEverywhere(t *testing.T) {
 	mc := m
 	mc.listField = fContext
 	mc = mc.startItem(-1)
+	me := m
+	me.listField = fEnv
+	me = me.startItem(-1)
 	screens := map[string]string{
 		"form":              m.View(),
 		"context prose":     mc.viewItem(),
+		"env value":         me.viewItem(),
 		"dockerfile before": m.openText(fDockerfilePre).viewText(),
 		"dockerfile after":  m.openText(fDockerfilePost).viewText(),
 	}

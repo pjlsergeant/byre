@@ -93,3 +93,74 @@ printf 'base = "debian:13"\n' > "$1"`)
 		t.Fatalf("kept copy = %q, %v", kept, err)
 	}
 }
+
+// openEnvAdd walks the --global editor to the Env screen's add editor, types
+// key, and moves focus to the value field.
+func openEnvAdd(t *testing.T, s *Session, key string) {
+	t.Helper()
+	s.WaitFor("GRANTS")
+	// Env vars is three below the first GRANTS field (Mounts, Ports, Egress).
+	e := s.Keys("Down", "Down", "Down", "Enter")
+	s.WaitForAfter(e, "a add")
+	e = s.Keys("a")
+	s.WaitForAfter(e, "Add Env var")
+	e = s.Type(key)
+	s.WaitForAfter(e, key)
+	s.Keys("Down")
+}
+
+// ^e on an [env] value on the shipped binary: $EDITOR's text comes back into
+// the field, enter accepts it, ^s writes it.
+func TestIntegrationTUIEnvValueEditorRoundTrip(t *testing.T) {
+	Require(t)
+	store, env := storeEnv(t)
+	editor, log := editorScript(t, `printf 'from the editor\n' > "$1"`)
+	env["EDITOR"] = editor
+	s := Start(t, Opts{Env: env}, Binary(t), "config", "--global")
+
+	openEnvAdd(t, s, "QA_EDITED")
+	e := s.Keys("C-e")
+	s.WaitForAfter(e, "from the editor")
+	if handed := handedPath(t, log); !strings.HasPrefix(filepath.Base(handed), "byre-env-") {
+		t.Fatalf("$EDITOR was handed %q, want a byre-env-* temp file", handed)
+	}
+	e = s.Keys("Enter")
+	s.WaitForAfter(e, "a add")
+	e = s.Keys("C-s")
+	s.WaitForAfter(e, "Saved ✓")
+	b, err := os.ReadFile(filepath.Join(store, "default.config"))
+	if err != nil || !strings.Contains(string(b), `QA_EDITED = "from the editor"`) {
+		t.Fatalf("default.config = %q, %v", b, err)
+	}
+}
+
+// A value the single-line field cannot hold exactly (here a tab) is refused,
+// the field keeps what it had, and the temp file is named at exit.
+func TestIntegrationTUIEnvValueEditorRejectsATab(t *testing.T) {
+	Require(t)
+	_, env := storeEnv(t)
+	editor, log := editorScript(t, `printf 'a\tb\n' > "$1"`)
+	env["EDITOR"] = editor
+	s := Start(t, Opts{Env: env}, Binary(t), "config", "--global")
+
+	openEnvAdd(t, s, "QA_TAB")
+	e := s.Keys("C-e")
+	s.WaitForAfter(e, "cannot keep")
+	kept := handedPath(t, log)
+	t.Cleanup(func() { os.Remove(kept) })
+	if b, err := os.ReadFile(kept); err != nil || string(b) != "a\tb\n" {
+		t.Fatalf("temp file = %q, %v", b, err)
+	}
+	// Item editor -> list -> form -> quit, with nothing to save.
+	e = s.Keys("Escape")
+	s.WaitForAfter(e, "a add")
+	e = s.Keys("Escape")
+	s.WaitForAfter(e, "Saves to:")
+	s.Keys("Escape")
+	if st := s.WaitForExit(); st != 0 {
+		t.Fatalf("exit = %d\n%s", st, s.CaptureNow())
+	}
+	if final := s.CaptureNow(); !strings.Contains(final, filepath.Base(kept)) {
+		t.Fatalf("exit line must name the kept temp file %s:\n%s", kept, final)
+	}
+}

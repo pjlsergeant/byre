@@ -303,6 +303,9 @@ type model struct {
 	// it (non-empty routes editorClosedMsg back to the item editor).
 	itemProse string
 	prosePath string
+	// envEditPath is the temp file while $EDITOR has an [env] value
+	// (envedit.go); non-empty routes editorClosedMsg back to the item editor.
+	envEditPath string
 	// itemVolume is the declaration an OVERRIDE of an inherited volume starts
 	// from. Overriding opens the ADD editor (editIndex -1), so without this
 	// there is no entry to carry the scope and seed the form does not author --
@@ -782,6 +785,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m.onTextEditorClosed(msg.err), nil
 			}
 			return m.onProseEditorClosed(msg.err), nil
+		}
+		if m.envEditPath != "" {
+			return m.onEnvEditorClosed(msg.err), nil
 		}
 		if m.fileEditOpen {
 			return m.onFileEditorClosed(msg.err), nil
