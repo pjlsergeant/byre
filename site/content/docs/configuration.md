@@ -30,8 +30,10 @@ The editor shows one screen, organized the way `byre status` reports:
   packages, enabled skills, MCP servers, Claude Skills, and your
   agent's standing
   [instructions](/docs/how-do-i/configure/#give-my-agent-standing-instructions-in-every-box)
-  (prose opens in your `$EDITOR`; inherited snippets are readable in
-  full, attributed to their layer). Adding a postgres client is: arrow
+  (prose opens in your `$EDITOR`, and if your editor exits with an
+  error the draft is left as it was and the file it saved is kept, its
+  path named; inherited snippets are readable in full, attributed to
+  their layer). Adding a postgres client is: arrow
   to Packages, type the name, done -- it installs on the next develop.
   Also here: whether to seed the agent's curated prefs into a state
   volume being created (three-state -- inherit, on, off), and a
@@ -56,7 +58,9 @@ The editor shows one screen, organized the way `byre status` reports:
 - **Advanced.** Extra engine `run_args`, `[files]` copied into the
   image, and raw Dockerfile lines that run before and after byre's own.
   The two Dockerfile screens open in your `$EDITOR` with `^e`; what you
-  save there comes back to the screen, and `^s` keeps it as written:
+  save there comes back to the screen (if your editor exits with an
+  error, nothing comes back and the file is kept, its path named), and
+  `^s` keeps it as written:
   indentation, tabs and blank lines inside the block are kept (only blank
   lines around it are trimmed), so a `RUN <<EOF` heredoc builds the file
   you wrote. Typing on the screen itself turns tabs into spaces, so use

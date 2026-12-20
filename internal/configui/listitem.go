@@ -899,12 +899,12 @@ func (m model) updateItem(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			if _, err := f.WriteString(m.itemProse); err != nil {
 				f.Close()
-				hostopen.PlainRemove(f.Name(), hostopen.ByreCreated)
+				m.removeCopy(f.Name())
 				m.itemErr = err.Error()
 				return m, nil
 			}
 			if err := f.Close(); err != nil {
-				hostopen.PlainRemove(f.Name(), hostopen.ByreCreated)
+				m.removeCopy(f.Name())
 				m.itemErr = err.Error()
 				return m, nil
 			}
@@ -1478,18 +1478,14 @@ func contextDeclLine(cd config.ContextDecl) string {
 func (m model) onProseEditorClosed(err error) model {
 	path := m.prosePath
 	m.prosePath = ""
-	defer hostopen.PlainRemove(path, hostopen.ByreCreated)
-	if err != nil {
-		m.itemErr = "$EDITOR: " + err.Error()
-		return m
-	}
-	b, rerr := hostopen.PlainReadFile(path, hostopen.ByreCreated)
-	if rerr != nil {
-		m.itemErr = rerr.Error()
+	b, note, ok := m.readEditedText(path, err)
+	if !ok {
+		m.itemErr = note
 		return m
 	}
 	m.itemProse = string(b)
 	m.itemErr = ""
+	m.removeCopy(path)
 	return m
 }
 

@@ -413,7 +413,12 @@ inherited agent is what develop gets.
    Value field shows `hello`, unsaved until Enter. `^e` again, add a
    second line, :wq → "cannot keep", the field unchanged, the temp file
    named (and named again at exit).
-7. Pickers render `none` exactly once, whatever the config says.
+7. Failed editor on prose and Dockerfile text: `EDITOR='sh -c "echo x >
+   \"\$1\"; exit 1" sh' byre config` → Instructions → a → `^e` →
+   "$EDITOR: exit status 1; nothing was loaded; the edited text is kept at
+   <path>", the draft unchanged, the file holding `x`; the same on
+   Dockerfile before → `^e`. Both paths are named again at exit.
+8. Pickers render `none` exactly once, whatever the config says.
 
 ## Journey: firewall egress
 

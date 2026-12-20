@@ -3,11 +3,14 @@
 package configui
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/pjlsergeant/byre/internal/config"
 	"github.com/pjlsergeant/byre/internal/hostopen"
 )
 
@@ -126,12 +129,12 @@ func (m model) updateText(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if _, err := f.WriteString(m.textBuffer() + "\n"); err != nil {
 			f.Close()
-			hostopen.PlainRemove(f.Name(), hostopen.ByreCreated)
+			m.removeCopy(f.Name())
 			m.textErr = err.Error()
 			return m, nil
 		}
 		if err := f.Close(); err != nil {
-			hostopen.PlainRemove(f.Name(), hostopen.ByreCreated)
+			m.removeCopy(f.Name())
 			m.textErr = err.Error()
 			return m, nil
 		}
@@ -154,6 +157,46 @@ func (m model) updateText(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+// Fragments the prose and Dockerfile returns print. Each names a rule a test
+// asserts.
+const (
+	// textEditKeptNote precedes the temp file's path wherever it is kept.
+	textEditKeptNote = "the edited text is kept at "
+	// textEditGone reports a temp file that disappeared while $EDITOR had it.
+	textEditGone = "the temp file given to $EDITOR was deleted; nothing was loaded"
+)
+
+// readEditedText reads a text handoff's temp file back. ok means the caller
+// loads b and then removes the file. Otherwise note is the message to show
+// and the file, if it is still there, is kept and named: a failed $EDITOR's
+// output is not trusted to be what the user meant, so it is not loaded, and
+// it is not deleted either.
+func (m *model) readEditedText(path string, editorErr error) (b []byte, note string, ok bool) {
+	editorNote := ""
+	if editorErr != nil {
+		editorNote = "$EDITOR: " + editorErr.Error()
+	}
+	kept := func(why string) ([]byte, string, bool) {
+		m.keep(path)
+		return nil, fmt.Sprintf("%s; nothing was loaded; %s%s", why, textEditKeptNote, path), false
+	}
+	// Read before judging the $EDITOR error: a file that is gone is never
+	// named as kept. The bound is the config file's own: text larger than it
+	// could never be saved into one.
+	b, rerr := hostopen.ReadFileBounded(path, true, config.MaxConfigBytes)
+	if errors.Is(rerr, fs.ErrNotExist) {
+		m.unkeep(path)
+		return nil, joinNotes(editorNote, textEditGone), false
+	}
+	if rerr != nil {
+		return kept(joinNotes(editorNote, rerr.Error()))
+	}
+	if editorErr != nil {
+		return kept(editorNote)
+	}
+	return b, "", true
+}
+
 // onTextEditorClosed loads the $EDITOR copy back into the overlay. One
 // trailing newline is the file's line terminator, not content (written on
 // the way out, and what editors add); everything else, blank lines and
@@ -161,20 +204,16 @@ func (m model) updateText(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m model) onTextEditorClosed(err error) model {
 	path := m.prosePath
 	m.prosePath = ""
-	defer hostopen.PlainRemove(path, hostopen.ByreCreated)
-	if err != nil {
-		m.textErr = "$EDITOR: " + err.Error()
-		return m
-	}
-	b, rerr := hostopen.PlainReadFile(path, hostopen.ByreCreated)
-	if rerr != nil {
-		m.textErr = rerr.Error()
+	b, note, ok := m.readEditedText(path, err)
+	if !ok {
+		m.textErr = note
 		return m
 	}
 	v := strings.TrimSuffix(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n")
 	m.loadText(v)
 	m.ta.Focus()
 	m.textErr = ""
+	m.removeCopy(path)
 	return m
 }
 

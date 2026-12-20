@@ -42,7 +42,11 @@
   `^e` on either one hands what's there to your editor and brings back
   what you save; `^s` keeps it, Esc throws it away. Every screen where
   `^e` opens your editor now says so the same way, `^e $EDITOR` in its
-  help line -- the standing-instructions editor gains it.
+  help line -- the standing-instructions editor gains it. If your
+  editor exits with an error, or byre cannot read back what it saved,
+  nothing comes back to the screen and the file is kept, its path named
+  there and again when `byre config` exits; standing-instructions prose
+  now does the same, where it used to delete the file.
   `site/content/docs/configuration.md`.
 - **Edited Dockerfile lines are saved as written.** The editor used to
   drop blank lines and leading spaces from a `dockerfile_pre` /

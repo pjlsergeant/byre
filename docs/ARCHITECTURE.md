@@ -407,7 +407,11 @@ may have landed and the file's state is unknown (the next save or
 byre did not apply, or could not remove, stays on disk and `byre
 config` names its path at exit. An `[env]` value's `ctrl+e` is the
 same shape at field size: a temp file whose contents come back into
-the field only if the single-line field holds them exactly.
+the field only if the single-line field holds them exactly. The
+`[[context]]` prose and Dockerfile-block handoffs share that rule: a
+failed `$EDITOR` or an unreadable temp file loads nothing and keeps the
+file, named on screen and at exit; only a clean return loads it and
+removes it.
 
 Raw blocks are symmetric across both layers byre controls
 (PRINCIPLES.md #3):

@@ -76,6 +76,8 @@ func TestDockerfileOverlayEditorFailureKeepsTheBuffer(t *testing.T) {
 	m.ta.SetValue("RUN typed")
 	mm, _ := m.updateText(key("ctrl+e"))
 	m = mm.(model)
+	cp := m.prosePath
+	t.Cleanup(func() { os.Remove(cp) })
 	mm, _ = m.Update(editorClosedMsg{err: errors.New("exit status 1")})
 	m = mm.(model)
 	if m.mode != modeText || m.ta.Value() != "RUN typed" {

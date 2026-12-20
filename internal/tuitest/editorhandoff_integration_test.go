@@ -169,3 +169,55 @@ func TestIntegrationTUIEnvValueEditorRejectsATab(t *testing.T) {
 		t.Fatalf("exit line must name the kept temp file %s:\n%s", kept, final)
 	}
 }
+
+// An $EDITOR that saved the context prose and then exited non-zero: the
+// draft is not loaded, the temp file is kept and named on screen, and the
+// exit line names it again.
+func TestIntegrationTUIContextProseEditorFailureKeepsTheFile(t *testing.T) {
+	Require(t)
+	_, env := storeEnv(t)
+	editor, log := editorScript(t, `printf 'Never force-push.\n' > "$1"
+exit 1`)
+	env["EDITOR"] = editor
+	s := Start(t, Opts{Env: env}, Binary(t), "config", "--global")
+
+	s.WaitFor("GRANTS")
+	// Instructions is the last BUILD row of the global editor: fifteen
+	// below the first GRANTS field (Ports, Egress, Env vars; Template,
+	// Agent, Base image, Engine, Seed prefs, Packages, Skills, Skill files,
+	// Package sources, MCP servers, Claude Skills, Instructions).
+	downs := make([]string, 15)
+	for i := range downs {
+		downs[i] = "Down"
+	}
+	s.Keys(downs...)
+	e := s.Keys("Enter")
+	s.WaitForAfter(e, "a add")
+	e = s.Keys("a")
+	s.WaitForAfter(e, "Add Standing instructions")
+	e = s.Keys("C-e")
+	s.WaitForAfter(e, "kept at")
+	kept := handedPath(t, log)
+	t.Cleanup(func() { os.Remove(kept) })
+	if !strings.HasPrefix(filepath.Base(kept), "byre-context-") {
+		t.Fatalf("$EDITOR was handed %q, want a byre-context-* temp file", kept)
+	}
+	if screen := unwrapped(s.CaptureNow()); !strings.Contains(screen, "exit status 1") || !strings.Contains(screen, filepath.Base(kept)) {
+		t.Fatalf("the editor must show the $EDITOR failure and name %s:\n%s", kept, screen)
+	}
+	if b, err := os.ReadFile(kept); err != nil || string(b) != "Never force-push.\n" {
+		t.Fatalf("temp file = %q, %v", b, err)
+	}
+	// Item editor -> list -> form -> quit, with nothing to save.
+	e = s.Keys("Escape")
+	s.WaitForAfter(e, "a add")
+	e = s.Keys("Escape")
+	s.WaitForAfter(e, "Saves to:")
+	s.Keys("Escape")
+	if st := s.WaitForExit(); st != 0 {
+		t.Fatalf("exit = %d\n%s", st, s.CaptureNow())
+	}
+	if final := unwrapped(s.CaptureNow()); !strings.Contains(final, "did not apply or could not remove") || !strings.Contains(final, filepath.Base(kept)) {
+		t.Fatalf("exit line must name the kept temp file %s:\n%s", kept, final)
+	}
+}
