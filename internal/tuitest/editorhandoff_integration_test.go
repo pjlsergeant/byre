@@ -21,6 +21,10 @@ func editorScript(t *testing.T, body string) (editor, log string) {
 	return editor, log
 }
 
+// unwrapped is a capture with its line breaks removed, so a check for a
+// path or a sentence does not depend on where the terminal wrapped it.
+func unwrapped(capture string) string { return strings.ReplaceAll(capture, "\n", "") }
+
 func handedPath(t *testing.T, log string) string {
 	t.Helper()
 	b, err := os.ReadFile(log)
@@ -85,8 +89,9 @@ printf 'base = "debian:13"\n' > "$1"`)
 	}
 	copyPath := handedPath(t, log)
 	t.Cleanup(func() { os.Remove(copyPath) })
-	// The pane wraps long lines; the file name alone is the assertion.
-	if final := s.CaptureNow(); !strings.Contains(final, "did not apply or could not remove") || !strings.Contains(final, filepath.Base(copyPath)) {
+	// The terminal wraps the exit note wherever its width falls, splitting
+	// words and the path alike, so the capture is read with line breaks out.
+	if final := unwrapped(s.CaptureNow()); !strings.Contains(final, "did not apply or could not remove") || !strings.Contains(final, filepath.Base(copyPath)) {
 		t.Fatalf("exit line must name the kept copy %s:\n%s", copyPath, final)
 	}
 	if kept, err := os.ReadFile(copyPath); err != nil || !strings.Contains(string(kept), "debian:13") {
@@ -160,7 +165,7 @@ func TestIntegrationTUIEnvValueEditorRejectsATab(t *testing.T) {
 	if st := s.WaitForExit(); st != 0 {
 		t.Fatalf("exit = %d\n%s", st, s.CaptureNow())
 	}
-	if final := s.CaptureNow(); !strings.Contains(final, filepath.Base(kept)) {
+	if final := unwrapped(s.CaptureNow()); !strings.Contains(final, filepath.Base(kept)) {
 		t.Fatalf("exit line must name the kept temp file %s:\n%s", kept, final)
 	}
 }

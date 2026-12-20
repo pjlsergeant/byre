@@ -700,7 +700,7 @@ func TestFileEditVanishedPendingCopyIsNotReopened(t *testing.T) {
 	if m.fileEdit != nil || slices.Contains(m.kept, cp) {
 		t.Fatalf("the held edit must be dropped: pending=%v kept=%v", m.fileEdit, m.kept)
 	}
-	if !strings.Contains(m.errMsg, fileEditHeldGone+" "+cp) {
+	if !strings.Contains(m.errMsg, fileEditHeldGone+" "+cp) || !strings.Contains(m.errMsg, fileEditFreshCopy) {
 		t.Fatalf("errMsg = %q", m.errMsg)
 	}
 	assertUntouched(t, m, path, fileOrig)
@@ -820,6 +820,71 @@ func TestFileEditVanishedHeldCopyDroppedWhenTheFileMoved(t *testing.T) {
 	m = mm.(model)
 	if cmd != nil || m.fileEdit != nil || slices.Contains(m.kept, cp) {
 		t.Fatalf("a dead path must not stay held or listed: cmd=%v pending=%v kept=%v", cmd != nil, m.fileEdit, m.kept)
+	}
+	// The drift refusal fires, the held edit is named as gone, and no fresh
+	// copy is promised: the next ctrl+e would be refused too.
+	if !strings.Contains(m.errMsg, ErrDrift.Error()) || !strings.Contains(m.errMsg, fileEditReopenEditor) ||
+		!strings.Contains(m.errMsg, fileEditHeldGone+" "+cp) || strings.Contains(m.errMsg, fileEditFreshCopy) {
+		t.Fatalf("errMsg = %q", m.errMsg)
+	}
+}
+
+// An unopenable held copy while the real file has also moved: the copy stays
+// held and listed, and the message carries the moved-file rule too.
+func TestFileEditUnopenableHeldCopyAndMovedFile(t *testing.T) {
+	m, path := fileEditModel(t, fileOrig, false)
+	m = openFileEdit(t, m)
+	cp := m.fileEdit.path
+	t.Cleanup(func() { os.RemoveAll(cp) })
+	m = closeFileEdit(t, m, ptr("base = \n"), nil)
+	if err := os.Remove(cp); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(cp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(fileOther), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mm, cmd := m.updateForm(tea.KeyMsg{Type: tea.KeyCtrlE})
+	m = mm.(model)
+	if cmd != nil || m.fileEdit == nil || !slices.Contains(m.kept, cp) {
+		t.Fatalf("held and listed, nothing launched: cmd=%v pending=%v kept=%v", cmd != nil, m.fileEdit, m.kept)
+	}
+	if !strings.Contains(m.errMsg, "could not be opened") || !strings.Contains(m.errMsg, ErrDrift.Error()) {
+		t.Fatalf("errMsg = %q", m.errMsg)
+	}
+}
+
+// Run never names a kept path that is gone by the time the editor exits,
+// whichever path removed it; one still on disk is named.
+func TestRunLeavesOutKeptPathsThatAreGone(t *testing.T) {
+	dir := t.TempDir()
+	there := filepath.Join(dir, "byre-config-there.toml")
+	gone := filepath.Join(dir, "byre-config-gone.toml")
+	for _, p := range []string{there, gone} {
+		if err := os.WriteFile(p, []byte(fileEdited), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := runProgram
+	t.Cleanup(func() { runProgram = old })
+	for name, runErr := range map[string]error{"quit": nil, "error": errors.New("terminal went away")} {
+		t.Run(name, func(t *testing.T) {
+			runProgram = func(tm tea.Model) (tea.Model, error) {
+				m := tm.(model)
+				m.keep(there)
+				m.keep(gone)
+				if err := os.Remove(gone); err != nil && !errors.Is(err, os.ErrNotExist) {
+					t.Fatal(err)
+				}
+				return m, runErr
+			}
+			res, _ := Run("t", filepath.Join(dir, "byre.config"), config.Config{}, nil, nil, nil, nil, Inherited{}, nil, nil, TargetProject, nil, nil, hostexec.Roots{}, "")
+			if !slices.Equal(res.Kept, []string{there}) {
+				t.Fatalf("Kept = %v, want only %s", res.Kept, there)
+			}
+		})
 	}
 }
 

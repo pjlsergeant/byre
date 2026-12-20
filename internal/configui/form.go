@@ -67,11 +67,24 @@ func Run(title, filePath string, cfg config.Config, templates, agents, skillOpts
 	final, ok := fm.(model)
 	if err != nil {
 		if ok {
-			return Result{Kept: final.kept}, err
+			return Result{Kept: stillOnDisk(final.kept)}, err
 		}
 		return Result{}, err
 	}
-	return Result{Saved: final.reportSaved(), Kept: final.kept}, nil
+	return Result{Saved: final.reportSaved(), Kept: stillOnDisk(final.kept)}, nil
+}
+
+// stillOnDisk drops the kept paths that provably no longer exist, so the
+// caller never names a file that is gone, whichever path removed it. A path
+// whose existence cannot be told stays listed.
+func stillOnDisk(paths []string) []string {
+	var out []string
+	for _, p := range paths {
+		if there, err := hostopen.ExistsNoFollow(p); there || err != nil {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // runProgram runs the Bubble Tea program; a variable so a test can drive the

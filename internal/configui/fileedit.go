@@ -44,6 +44,8 @@ const (
 	// fileEditHeldGone fronts the refusal to reopen a held edit whose file
 	// has disappeared.
 	fileEditHeldGone = "the held edit at"
+	// fileEditFreshCopy is promised only when the next ctrl+e can keep it.
+	fileEditFreshCopy = "ctrl+e again starts a fresh copy of the file"
 	// fileEditLockReported fronts an error the lock itself reported.
 	fileEditLockReported = "the lock reported: "
 	// fileEditReopenEditor is the handoff refusal's remedy: the file moved
@@ -82,8 +84,12 @@ func (m model) startFileEdit() (model, tea.Cmd) {
 		return m, nil
 	}
 	m.status = ""
-	// The held copy is checked first, so a vanished one is dropped even
-	// when the real file has moved too and the handoff is refused below.
+	// dirty() compares form signatures only; the disk is checked here.
+	raw, rerr := hostopen.ReadFileBounded(m.filePath, m.followFile, config.MaxConfigBytes)
+	moved := !sameFileState(raw, rerr, m.saveBase, m.saveBaseErr)
+	driftNote := fmt.Sprintf("%v -- %s", ErrDrift, fileEditReopenEditor)
+	// The held copy is judged before the drift refusal, so a vanished one is
+	// dropped even when the handoff is refused.
 	if m.fileEdit != nil {
 		// A held edit that has gone must not be reopened: most editors
 		// create a missing path empty on save, and an empty copy parses, so
@@ -94,19 +100,25 @@ func (m model) startFileEdit() (model, tea.Cmd) {
 		case errors.Is(err, fs.ErrNotExist):
 			m.fileEdit = nil
 			m.unkeep(path)
-			m.errMsg = fmt.Sprintf("%s %s is gone; nothing was opened -- ctrl+e again starts a fresh copy of the file", fileEditHeldGone, path)
+			gone := fmt.Sprintf("%s %s is gone", fileEditHeldGone, path)
+			if moved {
+				m.errMsg = driftNote + "; " + gone
+				return m, nil
+			}
+			m.errMsg = gone + "; nothing was opened -- " + fileEditFreshCopy
 			return m, nil
 		case err != nil:
 			// Still on disk, so still the user's edit: held and listed.
 			m.errMsg = fmt.Sprintf("%s %s could not be opened (%v); nothing was opened", fileEditHeldGone, path, err)
+			if moved {
+				m.errMsg += "; " + driftNote
+			}
 			return m, nil
 		}
 		f.Close()
 	}
-	// dirty() compares form signatures only; the disk is checked here.
-	raw, rerr := hostopen.ReadFileBounded(m.filePath, m.followFile, config.MaxConfigBytes)
-	if !sameFileState(raw, rerr, m.saveBase, m.saveBaseErr) {
-		m.errMsg = fmt.Sprintf("%v -- %s", ErrDrift, fileEditReopenEditor)
+	if moved {
+		m.errMsg = driftNote
 		return m, nil
 	}
 	m.errMsg = ""
