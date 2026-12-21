@@ -6,9 +6,7 @@
 package configui
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -80,7 +78,7 @@ func (m model) onEnvEditorClosed(editorErr error) model {
 	// Read before judging the $EDITOR error: a file that is gone is never
 	// named as kept.
 	b, rerr := hostopen.ReadFileBounded(path, true, config.MaxConfigBytes)
-	if errors.Is(rerr, fs.ErrNotExist) {
+	if goneNoFollow(path, rerr) {
 		m.unkeep(path)
 		m.itemErr = joinNotes(editorNote, envEditGone)
 		return m

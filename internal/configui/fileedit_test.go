@@ -915,3 +915,54 @@ func TestFileEditUnremovableCopyIsKept(t *testing.T) {
 		t.Fatalf("an unremovable copy must stay listed: exists=%v kept=%v", exists(cp), m.kept)
 	}
 }
+
+// A copy $EDITOR replaced with a symlink to a missing target is still on
+// disk: it is kept and named, never reported as deleted.
+func TestFileEditDanglingSymlinkCopyIsKept(t *testing.T) {
+	m, path := fileEditModel(t, fileOrig, false)
+	m = openFileEdit(t, m)
+	cp := m.fileEdit.path
+	t.Cleanup(func() { os.Remove(cp) })
+	if err := os.Remove(cp); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), cp); err != nil {
+		t.Fatal(err)
+	}
+	m = closeFileEdit(t, m, nil, nil)
+	assertUntouched(t, m, path, fileOrig)
+	if !strings.Contains(m.errMsg, fileEditKeptNote+cp) || strings.Contains(m.errMsg, "deleted") {
+		t.Fatalf("errMsg = %q", m.errMsg)
+	}
+	if !exists(cp) || !slices.Contains(m.kept, cp) {
+		t.Fatalf("the link must stay on disk and be listed: %v", m.kept)
+	}
+}
+
+// A held copy replaced with a symlink to a missing target is still on disk:
+// it stays held and listed, and is not reported as gone.
+func TestFileEditDanglingSymlinkHeldCopyStaysHeld(t *testing.T) {
+	m, path := fileEditModel(t, fileOrig, false)
+	m = openFileEdit(t, m)
+	cp := m.fileEdit.path
+	t.Cleanup(func() { os.Remove(cp) })
+	m = closeFileEdit(t, m, ptr("base = \n"), nil)
+	if err := os.Remove(cp); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), cp); err != nil {
+		t.Fatal(err)
+	}
+	mm, cmd := m.updateForm(tea.KeyMsg{Type: tea.KeyCtrlE})
+	m = mm.(model)
+	if cmd != nil || m.fileEditOpen {
+		t.Fatal("a held copy that cannot be opened must not be handed to $EDITOR")
+	}
+	if m.fileEdit == nil || m.fileEdit.path != cp || !exists(cp) || !slices.Contains(m.kept, cp) {
+		t.Fatalf("still held, on disk and listed: pending=%v kept=%v", m.fileEdit, m.kept)
+	}
+	if !strings.Contains(m.errMsg, "could not be opened") || strings.Contains(m.errMsg, "is gone") {
+		t.Fatalf("errMsg = %q", m.errMsg)
+	}
+	assertUntouched(t, m, path, fileOrig)
+}

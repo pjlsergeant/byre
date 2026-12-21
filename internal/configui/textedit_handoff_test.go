@@ -160,3 +160,55 @@ func TestTextEditorSuccessRemovesTheFile(t *testing.T) {
 		})
 	}
 }
+
+// A temp file $EDITOR replaced with a symlink to a missing target is still on
+// disk: it is kept and named, never reported as deleted.
+func TestTextEditorDanglingSymlinkIsKept(t *testing.T) {
+	for name, h := range textHandoffs {
+		t.Run(name, func(t *testing.T) {
+			m := h.open(t)
+			cp := m.prosePath
+			t.Cleanup(func() { os.Remove(cp) })
+			if err := os.Remove(cp); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), cp); err != nil {
+				t.Fatal(err)
+			}
+			m = closeTextEdit(m, nil)
+			if got := h.draft(m); got != "orig" {
+				t.Fatalf("draft = %q, want it unchanged", got)
+			}
+			msg := h.msg(m)
+			if !strings.Contains(msg, textEditKeptNote+cp) || strings.Contains(msg, textEditGone) {
+				t.Fatalf("message = %q", msg)
+			}
+			if !exists(cp) || !slices.Contains(m.kept, cp) {
+				t.Fatalf("the link must stay on disk and be listed: %v", m.kept)
+			}
+		})
+	}
+}
+
+// Context prose larger than a config file's own limit still loads: the read
+// bound is a memory ceiling, not a prose budget.
+func TestTextEditorProseOverConfigLimitLoads(t *testing.T) {
+	h := textHandoffs["context prose"]
+	m := h.open(t)
+	cp := m.prosePath
+	t.Cleanup(func() { os.Remove(cp) })
+	big := strings.Repeat("x", config.MaxConfigBytes+1)
+	if err := os.WriteFile(cp, []byte(big), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m = closeTextEdit(m, nil)
+	if got := h.draft(m); got != big {
+		t.Fatalf("draft has %d bytes, want %d", len(got), len(big))
+	}
+	if msg := h.msg(m); msg != "" {
+		t.Fatalf("message = %q", msg)
+	}
+	if exists(cp) || slices.Contains(m.kept, cp) {
+		t.Fatalf("temp file must be removed and not listed: %v", m.kept)
+	}
+}

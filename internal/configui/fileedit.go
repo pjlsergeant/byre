@@ -75,6 +75,18 @@ func (m *model) removeCopy(path string) {
 	m.unkeep(path)
 }
 
+// goneNoFollow reports whether readErr, from a read of path that follows
+// links, means path itself is gone. A symlink at path whose target is missing
+// reads as not-exist while the link is still on disk, so existence is judged
+// without following links; a path whose existence cannot be told is not gone.
+func goneNoFollow(path string, readErr error) bool {
+	if !errors.Is(readErr, fs.ErrNotExist) {
+		return false
+	}
+	there, err := hostopen.ExistsNoFollow(path)
+	return !there && err == nil
+}
+
 // startFileEdit is ctrl+e on the form. The form must be clean and the file
 // must still be what the baseline says, so the copy always starts from the
 // baseline. A pending edit is reopened rather than replaced.
@@ -97,7 +109,7 @@ func (m model) startFileEdit() (model, tea.Cmd) {
 		path := m.fileEdit.path
 		f, _, err := hostopen.OpenRegular(path, true)
 		switch {
-		case errors.Is(err, fs.ErrNotExist):
+		case goneNoFollow(path, err):
 			m.fileEdit = nil
 			m.unkeep(path)
 			gone := fmt.Sprintf("%s %s is gone", fileEditHeldGone, path)
@@ -164,7 +176,7 @@ func (m model) onFileEditorClosed(editorErr error) model {
 
 	b, rerr := hostopen.ReadFileBounded(fc.path, true, config.MaxConfigBytes)
 	switch {
-	case errors.Is(rerr, fs.ErrNotExist):
+	case goneNoFollow(fc.path, rerr):
 		m.unkeep(fc.path)
 		m.errMsg = joinNotes(editorNote, "the copy given to $EDITOR was deleted; "+fileEditNothingWritten)
 		return m

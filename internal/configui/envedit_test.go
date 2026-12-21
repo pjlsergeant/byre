@@ -311,3 +311,28 @@ func TestEnvValueEditorErrorAndReadFailureBothShow(t *testing.T) {
 		t.Fatalf("kept=%v field=%q", m.kept, m.inputs[1].Value())
 	}
 }
+
+// A temp file $EDITOR replaced with a symlink to a missing target is still on
+// disk: it is kept and named, never reported as deleted.
+func TestEnvValueEditorDanglingSymlinkIsKept(t *testing.T) {
+	m := envItemModel(t, "orig")
+	m = openEnvEdit(t, m)
+	cp := m.envEditPath
+	t.Cleanup(func() { os.Remove(cp) })
+	if err := os.Remove(cp); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), cp); err != nil {
+		t.Fatal(err)
+	}
+	m = closeEnvEdit(t, m, nil, nil)
+	if !strings.Contains(m.itemErr, envEditKeptNote+cp) || strings.Contains(m.itemErr, envEditGone) {
+		t.Fatalf("itemErr = %q", m.itemErr)
+	}
+	if !exists(cp) || !slices.Contains(m.kept, cp) {
+		t.Fatalf("the link must stay on disk and be listed: %v", m.kept)
+	}
+	if m.inputs[1].Value() != "orig" {
+		t.Fatalf("field = %q", m.inputs[1].Value())
+	}
+}

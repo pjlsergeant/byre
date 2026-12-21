@@ -3,14 +3,11 @@
 package configui
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/pjlsergeant/byre/internal/config"
 	"github.com/pjlsergeant/byre/internal/hostopen"
 )
 
@@ -166,6 +163,12 @@ const (
 	textEditGone = "the temp file given to $EDITOR was deleted; nothing was loaded"
 )
 
+// textEditReadCeiling bounds the read of a text handoff's temp file so a
+// runaway file cannot exhaust memory. It is the same figure as the context
+// file read's ceiling, not a prose budget: prose size is disclosed, never
+// capped below it.
+const textEditReadCeiling = 16 << 20
+
 // readEditedText reads a text handoff's temp file back. ok means the caller
 // loads b and then removes the file. Otherwise note is the message to show
 // and the file, if it is still there, is kept and named: a failed $EDITOR's
@@ -181,10 +184,9 @@ func (m *model) readEditedText(path string, editorErr error) (b []byte, note str
 		return nil, fmt.Sprintf("%s; nothing was loaded; %s%s", why, textEditKeptNote, path), false
 	}
 	// Read before judging the $EDITOR error: a file that is gone is never
-	// named as kept. The bound is the config file's own: text larger than it
-	// could never be saved into one.
-	b, rerr := hostopen.ReadFileBounded(path, true, config.MaxConfigBytes)
-	if errors.Is(rerr, fs.ErrNotExist) {
+	// named as kept.
+	b, rerr := hostopen.ReadFileBounded(path, true, textEditReadCeiling)
+	if goneNoFollow(path, rerr) {
 		m.unkeep(path)
 		return nil, joinNotes(editorNote, textEditGone), false
 	}
