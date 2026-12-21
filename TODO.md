@@ -131,6 +131,17 @@ the rationale lives.
   values. `^e` on an env value refuses a line break until then.
   Credential rows already carry multi-line values intact.
 
+- [ ] (S) **Credential writes can make a config file larger than byre
+  reads** (found 2026-12-21, review of the editor's oversize-save
+  refusal): the editor's `^s` and the commands that share its writer
+  (`mcp add`, `context add`, `claude-skill add`) now refuse a result over
+  1 MiB, but `byre credentials set` and a credential accepted in the
+  editor write through their own path (`writeCredTarget`) with no size
+  check. A value can be 256 KiB, so a few large ones, or one added to a
+  file already near the limit, write a file byre then refuses to read.
+  Fix: the same refusal there, or one check in the shared atomic write.
+  Preset apply was not traced.
+
 - [ ] (S) **Exclusive volume vs a sibling launched BEFORE the declaration**
   (field QA 2026-08-14, reproduced 2026-09-05): QA-PLAYBOOK worktrees 5a
   says main develop must REFUSE while a live worktree box exists after an
