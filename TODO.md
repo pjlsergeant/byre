@@ -142,6 +142,42 @@ the rationale lives.
   Fix: the same refusal there, or one check in the shared atomic write.
   Preset apply was not traced.
 
+- [ ] (M) **`byre config` hangs on a very long single line of
+  standing-instructions prose** (field QA 2026-12-21, 7b118242,
+  reproduced twice): Instructions → add → `^e` with an editor that
+  returns 1.2 MB on ONE line freezes the editor at full CPU; no key,
+  quit included, gets through and it has to be killed. Nothing is
+  written, the session's unsaved edits are lost. A stack dump put the
+  main goroutine in `configui.wrapLine` ← `proseBlock` ← `viewItem`.
+  The same volume as 15,000 short lines loads at once and the save is
+  refused for size as designed. Older than the `^e` work: the wrap is
+  unchanged and the handoff never capped a line.
+
+- [ ] (S) **The box prompt is indented after a credential is delivered**
+  (field QA 2026-12-21, four launches of four): after `byre:
+  credentials: delivered.` the first `dev@…` prompt starts at column 29;
+  launches with no credential start at column 0.
+
+- [ ] (S) **`byre config` prints `byre: wrote <path>` for a session whose
+  only save was refused** (field QA 2026-12-21, `^e` moved-file step and
+  the global-credential moved-file step): another process changed the
+  file, so the open-time and quit-time bytes differ and the exit line
+  credits this session. The playbook's observation note covers the byte
+  comparison but not this case.
+
+- [ ] (S) **The passphrase modals cut off the global-write warning** at
+  120 columns (field QA 2026-12-21): `…every project on this machine
+  takes…` and no more, so the clause about every launch asking for the
+  passphrase is missing from the create and rekey modals. The form
+  shows the line whole.
+
+- [ ] (S) **QA-PLAYBOOK corrections from the 2026-12-21 pass**: `^e`
+  round-trip step 4, the Packages row shows `1 package` (jq is inside
+  the screen); global-credential step 1, the modal does not show "the
+  same line" (entry above) and the lock is `$BYRE_HOME/default.lock`
+  under an override; step 3, `Override here` opens with Source on
+  `[credential]`. Also add the long-single-line probe above once fixed.
+
 - [ ] (S) **Exclusive volume vs a sibling launched BEFORE the declaration**
   (field QA 2026-08-14, reproduced 2026-09-05): QA-PLAYBOOK worktrees 5a
   says main develop must REFUSE while a live worktree box exists after an
