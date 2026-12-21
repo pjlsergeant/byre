@@ -75,8 +75,23 @@ func Save(path string, follow bool, cfg config.Config, openRaw []byte, openErr e
 	if err := reconcile(doc, cur, cfg); err != nil {
 		return err
 	}
-	return config.AtomicWrite(path, string(doc.Bytes()))
+	out := doc.Bytes()
+	if len(out) > config.MaxConfigBytes {
+		// Every reader bounds a config read at MaxConfigBytes, so a larger
+		// file would save and then be refused by byre itself.
+		return fmt.Errorf("%s: %s (%d bytes, the limit is %d) — nothing was written. %s",
+			path, ConfigTooLargeRule, len(out), config.MaxConfigBytes, configTooLargeRemedy)
+	}
+	return config.AtomicWrite(path, string(out))
 }
+
+// ConfigTooLargeRule names the refusal of a save whose file would exceed
+// config.MaxConfigBytes.
+const ConfigTooLargeRule = "the config file would be larger than byre can read"
+
+// configTooLargeRemedy points at the one place large text can live instead:
+// a [[context]] item's file source, which is read with a far higher bound.
+const configTooLargeRemedy = "Shorten the text, or move long [[context]] prose into a file and point the item's `file` at it."
 
 // sameFileState compares two (bytes, error) reads of the same path. Absent on
 // both sides counts as unchanged; any read failure other than absence is

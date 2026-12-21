@@ -2,6 +2,13 @@
 
 ## unreleased
 
+- **`byre config` refuses a save that would make the config file
+  larger than byre reads (1 MiB).** Pasting or `^e`-loading very long
+  `[[context]]` prose or Dockerfile lines used to save a file every
+  later byre command refused. Now nothing is written, your edits stay
+  on screen, and the message gives the sizes; long context prose can
+  move to a file the item names with `file`.
+  `site/content/docs/configuration.md`.
 - **`^e` in `byre config` edits a copy of the file.** Your `$EDITOR`
   no longer opens the real config file. It edits a copy, and byre
   writes your saved copy to the file when the editor exits -- under the

@@ -71,6 +71,9 @@ The editor shows one screen, organized the way `byre status` reports:
 Everything inherited is labeled with where it came from -- a template,
 a layer, a skill -- so you always know which file an edit will land in;
 the footer names it outright (`Saves to: ~/.byre/projects/<id>/byre.config`).
+A save that would make that file larger than 1 MiB, the most byre
+reads, is refused and nothing is written; long `[[context]]` prose
+belongs in a file the item points at with `file`.
 
 ## Variants
 
