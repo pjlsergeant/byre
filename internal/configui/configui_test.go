@@ -685,6 +685,95 @@ func TestDriftArmsOverwritePromptAndKeepsEdits(t *testing.T) {
 	}
 }
 
+// The y to the overwrite prompt authorises one attempt. When that forced
+// save fails for its own reason, the real error shows (not the prompt), and
+// the force does not linger: a later ctrl+s checks drift again and asks
+// again before writing over the other writer's change.
+func TestForcedSaveFailureDoesNotKeepTheForce(t *testing.T) {
+	const otherWriter = "base = \"debian\"\napt = [\"jq\"]\n"
+	causes := map[string]struct {
+		breakIt func(*model)
+		fixIt   func(*model)
+		frag    string
+	}{
+		"oversize": {
+			breakIt: func(m *model) {
+				m.contexts = []config.ContextDecl{{Name: "notes", Text: strings.Repeat("x", config.MaxConfigBytes+1)}}
+			},
+			fixIt: func(m *model) { m.contexts[0].Text = "short" },
+			frag:  ConfigTooLargeRule,
+		},
+		"setup failure": {
+			breakIt: func(m *model) { m.prepare = func() error { return fmt.Errorf("STORESETUPFAILED") } },
+			fixIt:   func(m *model) { m.prepare = nil },
+			frag:    "STORESETUPFAILED",
+		},
+	}
+	for name, c := range causes {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "byre.config")
+			if err := os.WriteFile(path, []byte("base = \"debian\"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			m := newModel("t", path, config.Config{Base: "debian"}, nil, nil, nil, nil, Inherited{}, nil, TargetGlobal)
+			m.ti.SetValue("ubuntu")
+			if err := os.WriteFile(path, []byte(otherWriter), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			otherKept := func(when string) {
+				t.Helper()
+				if raw, _ := os.ReadFile(path); string(raw) != otherWriter {
+					t.Fatalf("%s: the other writer's change was overwritten:\n%s", when, raw)
+				}
+			}
+
+			mm, _ := m.updateForm(key("ctrl+s"))
+			m = mm.(model)
+			if !m.confirmOverwrite {
+				t.Fatalf("drift must arm the prompt (errMsg=%q)", m.errMsg)
+			}
+			c.breakIt(&m)
+
+			mm, _ = m.updateForm(key("y"))
+			m = mm.(model)
+			if m.confirmOverwrite || m.forceSave {
+				t.Fatalf("a failed forced save must clear the prompt and the force: confirm=%v force=%v", m.confirmOverwrite, m.forceSave)
+			}
+			if !strings.Contains(m.errMsg, c.frag) || !strings.Contains(m.View(), c.frag) {
+				t.Fatalf("the real error must be on the error line, want %q: errMsg=%q", c.frag, m.errMsg)
+			}
+			otherKept("after the failed forced save")
+
+			c.fixIt(&m)
+			mm, _ = m.updateForm(key("ctrl+s"))
+			m = mm.(model)
+			if !m.confirmOverwrite {
+				t.Fatalf("a later ctrl+s must check drift and ask again (errMsg=%q uiWrote=%v)", m.errMsg, m.uiWrote)
+			}
+			otherKept("after the repeat ctrl+s")
+
+			mm, _ = m.updateForm(key("y"))
+			m = mm.(model)
+			if m.confirmOverwrite || m.forceSave || m.errMsg != "" || !m.uiWrote {
+				t.Fatalf("y must now write: confirm=%v force=%v err=%q uiWrote=%v", m.confirmOverwrite, m.forceSave, m.errMsg, m.uiWrote)
+			}
+			if raw, _ := os.ReadFile(path); !strings.Contains(string(raw), "ubuntu") || strings.Contains(string(raw), "jq") {
+				t.Fatalf("the confirmed overwrite must land:\n%s", raw)
+			}
+		})
+	}
+}
+
+// Answering anything but y leaves no force behind.
+func TestOverwritePromptDeclineLeavesNoForce(t *testing.T) {
+	m := newModel("t", filepath.Join(t.TempDir(), "byre.config"), config.Config{}, nil, nil, nil, nil, Inherited{}, nil, TargetGlobal)
+	m.confirmOverwrite, m.forceSave = true, true
+	mm, _ := m.updateForm(key("n"))
+	if got := mm.(model); got.confirmOverwrite || got.forceSave {
+		t.Fatalf("a decline must clear the prompt and the force: confirm=%v force=%v", got.confirmOverwrite, got.forceSave)
+	}
+}
+
 // The baseline a save establishes must be captured under the SAME lock that
 // wrote it. Re-reading after the lock releases lets another session's write
 // land in the gap, become this session's baseline, and the next save then

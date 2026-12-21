@@ -880,10 +880,18 @@ func (m model) updateForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.confirmOverwrite {
 		switch key {
 		case "y", "Y":
+			// The y authorises this one attempt only. If it fails for any
+			// other reason (size, validation, setup, I/O), the error must
+			// show instead of the prompt, and a later ctrl+s must check
+			// drift and ask again rather than overwrite silently.
+			m.confirmOverwrite = false
 			m.forceSave = true
-			return m.save(), nil
+			m = m.save()
+			m.forceSave = false
+			return m, nil
 		default:
 			m.confirmOverwrite = false
+			m.forceSave = false
 			m.status = "Not saved — the file on disk was left as it is"
 			return m, nil
 		}
