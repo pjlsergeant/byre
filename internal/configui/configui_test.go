@@ -685,6 +685,12 @@ func TestDriftArmsOverwritePromptAndKeepsEdits(t *testing.T) {
 	}
 }
 
+// collapseSpace turns every whitespace run in a rendered view into one
+// space, so a multi-word fragment still matches when the error line's wrap
+// lands inside it -- where the wrap falls depends on the temp-dir path the
+// message carries, which differs per machine.
+func collapseSpace(view string) string { return strings.Join(strings.Fields(view), " ") }
+
 // The y to the overwrite prompt authorises one attempt. When that forced
 // save fails for its own reason, the real error shows (not the prompt), and
 // the force does not linger: a later ctrl+s checks drift again and asks
@@ -739,7 +745,7 @@ func TestForcedSaveFailureDoesNotKeepTheForce(t *testing.T) {
 			if m.confirmOverwrite || m.forceSave {
 				t.Fatalf("a failed forced save must clear the prompt and the force: confirm=%v force=%v", m.confirmOverwrite, m.forceSave)
 			}
-			if !strings.Contains(m.errMsg, c.frag) || !strings.Contains(m.View(), c.frag) {
+			if !strings.Contains(m.errMsg, c.frag) || !strings.Contains(collapseSpace(m.View()), c.frag) {
 				t.Fatalf("the real error must be on the error line, want %q: errMsg=%q", c.frag, m.errMsg)
 			}
 			otherKept("after the failed forced save")
