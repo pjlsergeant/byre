@@ -106,6 +106,22 @@ func agentProbe(t *testing.T, r *runner.Runner, image string, env []string, cmd 
 	return string(out)
 }
 
+// awaitMCPListing is an `sh -c` script, called as `sh -c awaitMCPListing sh
+// NAME CMD...`: it reruns CMD every 2 s until its output contains NAME or
+// about 60 s pass, then prints the last output and exits with the last
+// status. NAME and CMD arrive as positional args, never interpolated into
+// the script, so no quoting in them can change what it runs.
+const awaitMCPListing = `name=$1; shift
+deadline=$(( $(date +%s) + 60 ))
+while :; do
+  out=$("$@" 2>&1); rc=$?
+  case $out in *"$name"*) break ;; esac
+  [ "$(date +%s)" -ge "$deadline" ] && break
+  sleep 2
+done
+printf '%s\n' "$out"
+exit "$rc"`
+
 // TestAgentContractOpencode: the assumptions the opencode skill and ADR 0033
 // adapter stake on the opencode binary.
 //   - OPENCODE_CONFIG_CONTENT carries an `mcp` map that `opencode mcp list`
@@ -113,6 +129,12 @@ func agentProbe(t *testing.T, r *runner.Runner, image string, env []string, cmd 
 //     ADR 0033 "inject" vouch — the wip handoff's check 1).
 //   - auth.json lives at the XDG data dir the shared-auth hook links
 //     (`opencode debug paths`).
+//
+// opencode's background server (started by the first command in a fresh
+// container) loads MCP servers asynchronously, so a listing straight after
+// start can say "No MCP servers configured" for a config that resolves. The
+// mcp probes therefore poll the listing (awaitMCPListing) rather than read
+// it once.
 func TestAgentContractOpencode(t *testing.T) {
 	r := requireAgentRunner(t)
 	image, _, _, _ := buildAgentBox(t, r, `agent = "opencode"
@@ -124,18 +146,20 @@ command = ["echo", "hi"]
 
 	t.Logf("opencode version: %s", strings.TrimSpace(agentProbe(t, r, image, nil, "opencode", "--version")))
 
-	// The raw injection seam. A local echo server is never spawned for a
-	// LIST — the probe pins config resolution, not server health.
+	// The raw injection seam. The probe pins config resolution, not server
+	// health: the echo "server" exits at once, so the listing names it as
+	// pending or failed, and either way the name appears.
 	out := agentProbe(t, r, image,
 		[]string{`OPENCODE_CONFIG_CONTENT={"mcp":{"byre-env-probe":{"type":"local","command":["echo","hi"]}}}`},
-		"opencode", "mcp", "list")
+		"sh", "-c", awaitMCPListing, "sh", "byre-env-probe", "opencode", "mcp", "list")
 	if !strings.Contains(out, "byre-env-probe") {
 		t.Fatalf("opencode no longer resolves mcp servers from OPENCODE_CONFIG_CONTENT — the ADR 0033 inject contract broke:\n%s", out)
 	}
 
 	// The SHIPPED adapter end to end: baked /etc/byre/mcp.json -> wrapper ->
 	// opencode resolves the declared server (the inject vouch, live).
-	out = agentProbe(t, r, image, nil, "byre-opencode-mcp-launch", "mcp", "list")
+	out = agentProbe(t, r, image, nil,
+		"sh", "-c", awaitMCPListing, "sh", "byre-probe", "byre-opencode-mcp-launch", "mcp", "list")
 	if !strings.Contains(out, "byre-probe") {
 		t.Fatalf("the byre-opencode-mcp-launch wrapper no longer delivers baked servers — the ADR 0033 inject vouch broke:\n%s", out)
 	}
