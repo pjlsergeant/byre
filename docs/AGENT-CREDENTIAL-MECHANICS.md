@@ -808,7 +808,7 @@ inode, so two boxes promoting at once cannot overwrite each other, and a
 cross-volume promotion is never a copy+unlink `mv`. It keeps the per-project
 file on any failed promotion or link. It links by temp symlink plus `mv -f`,
 then checks the result is the link to the shared file (no GNU-only `-T`, since
-the macOS CI leg runs these hooks with BSD tools). It checks every step. It
+the hook tests also run on macOS hosts, with BSD tools). It checks every step. It
 reads the target newline-safe. It prints each message only after its outcome.
 The `opencode` login hook's trust check additionally requires the trusted target to
 be absent or a regular non-symlink file, and stops (never reads, never logs in)

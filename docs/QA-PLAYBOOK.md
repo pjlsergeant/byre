@@ -956,7 +956,7 @@ source alone (the grok-v1 lesson). Tracked in TODO.md ("Maybe someday").
 - A cold Claude install is too slow for short automated passes; use an
   agent-less or pre-warmed box when the journey isn't about install.
 - /bin is usr-merged on the VM, so PATH-stripping cannot hide docker for
-  a no-engine leg; an engine-less environment (e.g. macOS CI) exercises
+  a no-engine leg; an engine-less environment (e.g. a macOS host) exercises
   those messages instead.
 - `/workspace` in the box IS the project dir, bind-mounted: a file
   planted there with `docker exec` appears on the host, and a host-side

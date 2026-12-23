@@ -77,24 +77,10 @@ jobs:
       - name: go test
         run: BYRE_TUI_TESTS=1 BYRE_REQUIRE_TEST_TOOLS=1 go test -race ./...
 
-  # The engine-free tiers (unit suite + tmux TUI tier) on macOS — the OS
-  # most byre hosts actually run, previously covered only by daily use.
-  # GitHub's macOS runners can't run Docker, so the engine suite stays on
-  # the ubuntu integration job; the clipboard-shim TUI tests fake the
-  # LINUX read backend (wl-paste) and skip on darwin, keeping DELIVER.md's
-  # macOS-verified pasteboard posture. gofmt/vet are platform-independent
-  # and already run above.
-  test-macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-      - name: install tmux
-        run: brew install tmux
-      - name: go test
-        run: BYRE_TUI_TESTS=1 go test -race ./...
+  # No macOS job: GitHub does not reliably provide a macOS runner, and a job
+  # that never starts blocks every release. macOS is covered by daily use;
+  # tests that depend on the platform (temp-path length, BSD tools) are not
+  # exercised here.
 
   # Known-vulnerability scan. The tool version is pinned; the vulnerability
   # database it consults is fetched live. Its own job on the stable
