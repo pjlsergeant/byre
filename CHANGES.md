@@ -1,6 +1,6 @@
 # Changes
 
-## unreleased
+## v1.16.0 — 2026-12-23
 
 - **`byre config` refuses a save that would make the config file
   larger than byre reads (1 MiB).** Pasting or `^e`-loading very long
