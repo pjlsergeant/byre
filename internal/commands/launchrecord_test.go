@@ -58,6 +58,12 @@ func sampleLaunchRecord() launchRecord {
 		Ports:   []launchPort{{Interface: "127.0.0.1", Host: 15432, Container: 5432}},
 		Volumes: []launchVolume{{Name: "byre-byre-dev-4f21bc-claude-state", Target: "/home/dev/.claude", Decl: "claude-state", Role: "state", Scope: "project", Sharing: "shared"}},
 		Skills:  []launchSkill{{Name: "claude", Provenance: "bundled v1.4.0"}},
+		// Both unlock methods: a typed passphrase records no key.
+		CredentialUnlock: launchCredentialUnlocked,
+		CredentialMethods: []launchCredentialMethod{
+			{File: "default", Method: unlockByPassphrase},
+			{File: "project", Method: unlockBySSHKey, Key: "SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8"},
+		},
 	}
 }
 
@@ -78,6 +84,16 @@ engine = 'docker'
 agent = 'claude'
 env_keys = ['BYRE_UID', 'GIT_AUTHOR_NAME', 'NGROK_AUTHTOKEN']
 run_args = ['-e', 'INTTEST_VM=172.17.0.1']
+credential_unlock = 'unlocked'
+
+[[credential_methods]]
+file = 'default'
+method = 'passphrase'
+
+[[credential_methods]]
+file = 'project'
+method = 'ssh-key'
+key = 'SHA256:fe85JkIjo8VPe+XqXJGH5Mau1EMFdK1OdKvJUFicyA8'
 
 [image]
 tag = 'byre-byre-dev-4f21bc-u1000-g1000'
