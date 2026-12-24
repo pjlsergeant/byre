@@ -119,20 +119,11 @@ func ParseUnlockKeyNote(s string) (UnlockKey, error) {
 // ParsePastedUnlockKey reads a public key as people paste it: `ssh-ed25519
 // AAAA... comment`, the line `ssh-add -L` prints and a .pub file holds. args
 // is the command line's operands -- one quoted argument, or the fields given
-// bare. The comment is dropped; options and every other key type are
-// refused, naming the reason.
+// bare. The comment is dropped.
 func ParsePastedUnlockKey(args []string) (UnlockKey, error) {
 	fields := strings.Fields(strings.Join(args, " "))
 	if len(fields) == 0 {
 		return UnlockKey{}, errors.New("no public key given (paste the ssh-ed25519 line `ssh-add -L` prints)")
-	}
-	if !isKeyTypeName(fields[0]) {
-		for _, f := range fields[1:] {
-			if isKeyTypeName(f) {
-				return UnlockKey{}, fmt.Errorf("the key line starts with options (%q): an SSH unlock key is the bare %s line, without authorized_keys options", Echo(fields[0]), ssh.KeyAlgoED25519)
-			}
-		}
-		return UnlockKey{}, fmt.Errorf("%q is not an SSH public key type (want %s)", Echo(fields[0]), ssh.KeyAlgoED25519)
 	}
 	if err := unlockKeyType(fields[0]); err != nil {
 		return UnlockKey{}, err
@@ -161,37 +152,16 @@ func parseUnlockKeyFields(typ, b64 string) (UnlockKey, error) {
 	return UnlockKeyFrom(pub)
 }
 
-// isKeyTypeName reports whether s names an SSH public key or certificate
-// type, which is how a leading options field is told from a key type.
-func isKeyTypeName(s string) bool {
-	switch {
-	case s == ssh.KeyAlgoED25519, s == ssh.KeyAlgoRSA, s == ssh.KeyAlgoDSA,
-		s == ssh.KeyAlgoSKED25519, s == ssh.KeyAlgoSKECDSA256:
-		return true
-	case strings.HasPrefix(s, "ecdsa-sha2-"), strings.HasSuffix(s, "-cert-v01@openssh.com"):
-		return true
-	}
-	return false
-}
-
 // UnlockKeyTypeRule is the stable fragment of every refusal of a key type
-// that is not Ed25519.
-const UnlockKeyTypeRule = "an SSH unlock key must be ssh-ed25519"
+// that is not Ed25519: only an Ed25519 signature is the same every time, so
+// only it can produce a passphrase.
+const UnlockKeyTypeRule = "an SSH unlock key must be a bare ssh-ed25519 public key"
 
-// unlockKeyType holds a key type to the one the derivation can use, naming
-// why each other kind cannot.
 func unlockKeyType(typ string) error {
-	switch {
-	case typ == ssh.KeyAlgoED25519:
+	if typ == ssh.KeyAlgoED25519 {
 		return nil
-	case strings.HasPrefix(typ, "sk-"):
-		return fmt.Errorf("%s: %s is a FIDO key, whose signatures carry a counter and are never the same twice, so they cannot produce a passphrase", UnlockKeyTypeRule, Echo(typ))
-	case strings.HasSuffix(typ, "-cert-v01@openssh.com"):
-		return fmt.Errorf("%s: %s is a certificate; name the bare key", UnlockKeyTypeRule, Echo(typ))
-	case typ == ssh.KeyAlgoRSA, typ == ssh.KeyAlgoDSA, strings.HasPrefix(typ, "ecdsa-sha2-"):
-		return fmt.Errorf("%s: %s signatures are not reliably the same twice, so they cannot produce a passphrase", UnlockKeyTypeRule, Echo(typ))
 	}
-	return fmt.Errorf("%s: %q is not a key type byre knows", UnlockKeyTypeRule, Echo(typ))
+	return fmt.Errorf("%s, not %q", UnlockKeyTypeRule, Echo(typ))
 }
 
 // UnlockRequest is the bytes the agent is asked to sign: an SSHSIG signed
@@ -244,16 +214,10 @@ func PassphraseFromSignature(key UnlockKey, sig *ssh.Signature) (string, error) 
 	return strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(secret)), nil
 }
 
-// Agent is the part of an SSH agent the unlock uses.
-type Agent interface {
-	List() ([]*agent.Key, error)
-	Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, error)
-}
-
 // AgentConn is one connection to an agent. The agent client sets no
 // deadline of its own, so every bound on a wait is a deadline set here.
 type AgentConn interface {
-	Agent
+	agent.Agent
 	SetDeadline(t time.Time) error
 	Close() error
 }
@@ -277,7 +241,8 @@ func (a *agentConn) Close() error                  { return a.conn.Close() }
 func DialAgent(socket string, deadline time.Time) (AgentConn, error) {
 	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
-	c, err := dialUnix(ctx, socket)
+	var d net.Dialer
+	c, err := d.DialContext(ctx, "unix", socket)
 	if err != nil {
 		return nil, err
 	}
@@ -288,28 +253,7 @@ func DialAgent(socket string, deadline time.Time) (AgentConn, error) {
 	return NewAgentConn(c), nil
 }
 
-// dialUnix is the connect itself, bounded by ctx; a var so a test can stand
-// in a connect that never completes on its own.
-var dialUnix = func(ctx context.Context, socket string) (net.Conn, error) {
-	var d net.Dialer
-	return d.DialContext(ctx, "unix", socket)
-}
-
 // SignUnlockRequest asks the agent to sign UnlockRequest with key.
-func SignUnlockRequest(a Agent, key UnlockKey) (*ssh.Signature, error) {
+func SignUnlockRequest(a agent.Agent, key UnlockKey) (*ssh.Signature, error) {
 	return a.Sign(key.pub, UnlockRequest())
-}
-
-// AgentHolds finds key among the agent's listed keys.
-func AgentHolds(keys []*agent.Key, key UnlockKey) (*agent.Key, bool) {
-	if key.pub == nil {
-		return nil, false
-	}
-	want := key.pub.Marshal()
-	for _, k := range keys {
-		if bytes.Equal(k.Blob, want) {
-			return k, true
-		}
-	}
-	return nil, false
 }

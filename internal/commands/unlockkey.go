@@ -12,6 +12,7 @@ package commands
 // the `byre credentials unlock-key` verbs.
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -116,11 +117,13 @@ func (a *agentSession) close() {
 
 // holds reports whether the agent listed key, with the agent's comment.
 func (a *agentSession) holds(key credentials.UnlockKey) (comment string, ok bool) {
-	k, ok := credentials.AgentHolds(a.keys, key)
-	if !ok {
-		return "", false
+	want := key.PublicKey().Marshal()
+	for _, k := range a.keys {
+		if bytes.Equal(k.Blob, want) {
+			return k.Comment, true
+		}
 	}
-	return k.Comment, true
+	return "", false
 }
 
 // agentOutcome is what one signature request came to.
@@ -138,9 +141,6 @@ const (
 // clock; the session is closed then, because a half-read reply leaves the
 // connection unusable and a late answer must not be taken.
 func (a *agentSession) sign(key credentials.UnlockKey, deadline time.Time) (*ssh.Signature, agentOutcome, error) {
-	if a.conn == nil {
-		return nil, agentTimedOut, errors.New("the SSH agent connection is closed")
-	}
 	if err := a.conn.SetDeadline(deadline); err != nil {
 		return nil, agentRefused, err
 	}
@@ -496,9 +496,6 @@ func (p *unlockKeySetPlan) openWith(t credTarget, current string) error {
 // passphrase (unless it is already wrapped under it) and write unlock_key,
 // together. All agent and scrypt work is done before the lock is taken.
 func writeUnlockKeySet(s Streams, t credTarget, p *unlockKeySetPlan) ([]byte, error) {
-	if p.id == nil {
-		return nil, fmt.Errorf("%s (%s): the current passphrase is needed before the SSH unlock key can be set — nothing was written", t.label, t.path)
-	}
 	var wrapped []byte
 	if !p.lockedToKey {
 		var err error

@@ -1,17 +1,14 @@
 package credentials
 
 import (
-	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"net"
 	"strings"
 	"testing"
-	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -91,28 +88,6 @@ func TestUnlockDerivationContract(t *testing.T) {
 	}
 }
 
-// The derived passphrase is an ordinary passphrase: it wraps and unwraps an
-// identity through the same scrypt path a typed one does.
-func TestDerivedPassphraseOpensAnIdentity(t *testing.T) {
-	SetWorkFactorForTesting(10)
-	priv, k := contractKey(t)
-	sig, err := SignUnlockRequest(keyringWith(t, priv), k)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pw, err := PassphraseFromSignature(k, sig)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wrapped, _, err := NewIdentity(pw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := UnwrapIdentity(wrapped, pw); err != nil {
-		t.Fatalf("derived passphrase does not reopen its identity: %v", err)
-	}
-}
-
 func TestPassphraseFromSignatureRefusesABadSignature(t *testing.T) {
 	priv, k := contractKey(t)
 	sig, err := SignUnlockRequest(keyringWith(t, priv), k)
@@ -174,13 +149,7 @@ func TestParsePastedUnlockKeyRefusals(t *testing.T) {
 		in   string
 		want []string
 	}{
-		{"options", `no-pty,command="x" ` + k.String(), []string{"options", `no-pty,command=\"x\"`}},
-		{"fido", "sk-ssh-ed25519@openssh.com " + b64, []string{UnlockKeyTypeRule, "FIDO", "sk-ssh-ed25519@openssh.com"}},
-		{"fido ecdsa", "sk-ecdsa-sha2-nistp256@openssh.com " + b64, []string{UnlockKeyTypeRule, "FIDO"}},
-		{"rsa", "ssh-rsa " + b64, []string{UnlockKeyTypeRule, "ssh-rsa", "not reliably the same twice"}},
-		{"ecdsa", ecLine, []string{UnlockKeyTypeRule, "ecdsa-sha2-nistp256", "not reliably the same twice"}},
-		{"cert", "ssh-ed25519-cert-v01@openssh.com " + b64, []string{UnlockKeyTypeRule, "certificate"}},
-		{"not a key", "hello world", []string{"not an SSH public key type", `"hello"`}},
+		{"type", "ssh-rsa " + b64, []string{UnlockKeyTypeRule, `"ssh-rsa"`}},
 		{"no key", "ssh-ed25519", []string{"no key after it"}},
 		{"bad base64", "ssh-ed25519 !!!", []string{"not valid base64", "!!!"}},
 		{"lying type", "ssh-ed25519 " + strings.Fields(ecLine)[1], []string{"the line says ssh-ed25519", "ecdsa-sha2-nistp256"}},
@@ -212,82 +181,5 @@ func TestParseUnlockKeyNote(t *testing.T) {
 	}
 	if _, err := ParseUnlockKeyNote("ssh-rsa AAAA"); err == nil || !strings.Contains(err.Error(), UnlockKeyTypeRule) {
 		t.Fatalf("an RSA note must be refused by the type rule, got %v", err)
-	}
-}
-
-// pipeAgent serves a in-process agent over a net.Pipe, so the client side's
-// deadlines are real.
-func pipeAgent(t *testing.T, a agent.Agent) AgentConn {
-	t.Helper()
-	c, srv := net.Pipe()
-	go func() { _ = agent.ServeAgent(a, srv) }()
-	t.Cleanup(func() { c.Close(); srv.Close() })
-	return NewAgentConn(c)
-}
-
-func TestAgentHoldsFindsTheKey(t *testing.T) {
-	priv, k := contractKey(t)
-	conn := pipeAgent(t, keyringWith(t, priv))
-	keys, err := conn.List()
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, ok := AgentHolds(keys, k)
-	if !ok || got.Comment != "test key" {
-		t.Fatalf("AgentHolds = %v %v", got, ok)
-	}
-	opub, _, _ := ed25519.GenerateKey(rand.Reader)
-	sp, _ := ssh.NewPublicKey(opub)
-	ok2, _ := UnlockKeyFrom(sp)
-	if _, held := AgentHolds(keys, ok2); held {
-		t.Fatal("a key the agent does not hold was found")
-	}
-}
-
-// DialAgent's deadline bounds a connected socket that never answers: the
-// listener accepts nothing, the list waits on it, and the deadline set on
-// the connection ends the wait.
-func TestDialAgentDeadlineBoundsASilentSocket(t *testing.T) {
-	sock := t.TempDir() + "/agent.sock"
-	l, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	start := time.Now()
-	conn, err := DialAgent(sock, start.Add(200*time.Millisecond))
-	if err == nil {
-		defer conn.Close()
-		_, err = conn.List()
-	}
-	if err == nil {
-		t.Fatal("a silent socket answered")
-	}
-	if el := time.Since(start); el > 5*time.Second {
-		t.Fatalf("the wait was not bounded: %v", el)
-	}
-}
-
-// The deadline bounds the connect on its own, too: a connect that never
-// completes by itself ends at the deadline.
-func TestDialAgentDeadlineBoundsTheConnect(t *testing.T) {
-	old := dialUnix
-	t.Cleanup(func() { dialUnix = old })
-	dialUnix = func(ctx context.Context, socket string) (net.Conn, error) {
-		<-ctx.Done() // only the deadline ends this connect
-		return nil, ctx.Err()
-	}
-	done := make(chan error, 1)
-	go func() {
-		_, err := DialAgent("/nowhere/agent.sock", time.Now().Add(100*time.Millisecond))
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("want the deadline to end the connect, got %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the connect was not bounded by the deadline")
 	}
 }

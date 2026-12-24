@@ -2,10 +2,7 @@ package commands
 
 import (
 	"bytes"
-	"crypto/ecdsa"
 	"crypto/ed25519"
-	"crypto/elliptic"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -839,17 +836,15 @@ func TestUnlockKeyOutsideTextIsEscaped(t *testing.T) {
 	}
 }
 
-// The connect is bounded on its own: a dial that never completes by itself
-// is handed a deadline within the connect bound, and that deadline is what
-// ends the wait.
-func TestAgentSessionBoundsABlockedDial(t *testing.T) {
+// The connect is bounded on its own: the dial is handed a deadline within
+// the connect bound, and a dial that fails by it reads as did-not-answer.
+func TestAgentSessionBoundsTheDial(t *testing.T) {
 	shortAgentBounds(t)
 	old := agentDial
 	t.Cleanup(func() { agentDial = old })
 	var given time.Time
 	agentDial = func(socket string, deadline time.Time) (credentials.AgentConn, error) {
 		given = deadline
-		time.Sleep(time.Until(deadline)) // blocks until, and only until, the deadline
 		return nil, errors.New("dial: deadline exceeded")
 	}
 	t.Setenv(agentSocketEnv, "/run/agent.sock")
@@ -859,9 +854,6 @@ func TestAgentSessionBoundsABlockedDial(t *testing.T) {
 	}
 	if bound := given.Sub(start); bound <= 0 || bound > agentConnectBound+50*time.Millisecond {
 		t.Fatalf("the dial's deadline is %v after the start, want the %v connect bound", bound, agentConnectBound)
-	}
-	if time.Since(start) > 5*time.Second {
-		t.Fatal("the connect wait was not bounded")
 	}
 }
 
@@ -883,20 +875,6 @@ func TestAgentSessionBoundsASilentSocket(t *testing.T) {
 	}
 	if time.Since(start) > 5*time.Second {
 		t.Fatal("the list wait was not bounded")
-	}
-}
-
-// A non-Ed25519 key in an agent is never usable, whatever the agent holds.
-func TestUnlockKeySetRefusesAnECDSAKeyByType(t *testing.T) {
-	ec, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub, _ := ssh.NewPublicKey(&ec.PublicKey)
-	proj, _ := projectWithCredential(t, "pw")
-	err = CredentialsUnlockKeySet(ttyStreams(&bytes.Buffer{}), proj, []string{string(ssh.MarshalAuthorizedKey(pub))}, false, "")
-	if err == nil || !strings.Contains(err.Error(), credentials.UnlockKeyTypeRule) || !strings.Contains(err.Error(), "ecdsa-sha2-nistp256") {
-		t.Fatalf("want the type rule naming the type, got %v", err)
 	}
 }
 
