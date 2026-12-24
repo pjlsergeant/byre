@@ -996,12 +996,6 @@ func CredentialsList(s Streams, projectDir string) error {
 	if err != nil {
 		return err
 	}
-	// How each file with a block unlocks, by what the file says today --
-	// on stderr so the rows on stdout keep their shape, and before the rows
-	// are resolved, since one unreadable row must not hide them.
-	for _, n := range credentialUnlockNotes(files) {
-		dataf(s.Err, "byre: %s: unlock: %s\n", credentialFileName(n.File), n.words())
-	}
 	groups, gerr := config.EncryptedRows(files)
 	if gerr != nil {
 		// A broken row is worth saying here, where the user is looking at the

@@ -743,52 +743,6 @@ func TestUnlockKeyWhere(t *testing.T) {
 	}
 }
 
-// list adds one stderr line per cascade file with a block, saying how it
-// unlocks by what the file says today.
-func TestCredentialsListUnlockLines(t *testing.T) {
-	_, proj := testPaths(t)
-	priv, key := unlockTestKey(t, 1)
-	agentSeam(t, newTestAgent(t, "", priv))
-	passphraseSeam(t, "v")
-	if err := CredentialsSet(ttyStreams(&bytes.Buffer{}), proj, "K", false, false, "", key.String()); err != nil {
-		t.Fatal(err)
-	}
-	passphraseSeam(t, "pw", "pw", "g")
-	if err := CredentialsSet(ttyStreams(&bytes.Buffer{}), proj, "G", false, true, "", ""); err != nil {
-		t.Fatal(err)
-	}
-	var out, errBuf bytes.Buffer
-	if err := CredentialsList(Streams{Out: &out, Err: &errBuf}, proj); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"global config: unlock: passphrase", "project config: unlock: names SSH key " + key.Fingerprint()} {
-		if !strings.Contains(errBuf.String(), want) {
-			t.Errorf("list stderr missing %q:\n%s", want, errBuf.String())
-		}
-	}
-	if strings.Contains(out.String(), "unlock:") {
-		t.Fatalf("the rows on stdout are unchanged: %s", out.String())
-	}
-
-	// A malformed note is the diagnostic, with its repair, and list goes on.
-	path := projectConfigPath(t, proj)
-	raw := strings.Replace(string(mustRead(t, path)), key.String(), "ssh-rsa AAAA", 1)
-	if err := config.AtomicWrite(path, raw); err != nil {
-		t.Fatal(err)
-	}
-	errBuf.Reset()
-	out.Reset()
-	if err := CredentialsList(Streams{Out: &out, Err: &errBuf}, proj); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(errBuf.String(), "is not an SSH unlock key") || !strings.Contains(errBuf.String(), "unlock-key unset") {
-		t.Fatalf("malformed note line: %s", errBuf.String())
-	}
-	if !strings.Contains(out.String(), "K\tenv\tproject") {
-		t.Fatalf("a malformed note must not hide the rows: %s", out.String())
-	}
-}
-
 // Text from outside byre -- the agent's key comment, the socket path -- is
 // bounded and escaped on every printer.
 func TestUnlockKeyOutsideTextIsEscaped(t *testing.T) {

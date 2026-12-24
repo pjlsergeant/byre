@@ -767,7 +767,7 @@ func credentialUnlockNotes(files []config.CascadeFile) []credentialUnlockNote {
 	return out
 }
 
-// words renders the note the way `credentials list` and status speak it.
+// words renders the note the way status speaks it.
 func (n credentialUnlockNote) words() string {
 	switch {
 	case n.Error != "":
