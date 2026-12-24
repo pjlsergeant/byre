@@ -21,6 +21,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/pjlsergeant/byre/internal/builtins"
+	"github.com/pjlsergeant/byre/internal/hostopen"
 	"github.com/pjlsergeant/byre/internal/runner"
 )
 
@@ -148,7 +149,9 @@ func TestIntegrationSSHAgentCredentialReachesTheBox(t *testing.T) {
 	if startErr != nil {
 		t.Fatalf("the box exited with an error: %v", startErr)
 	}
-	got, err := os.ReadFile(filepath.Join(proj, "cred-out"))
+	// The box wrote this file, so the read is fd-judged and bounded: a FIFO
+	// or an endless file planted there fails instead of hanging the test.
+	got, err := hostopen.ReadFileBounded(filepath.Join(proj, "cred-out"), false, 4096)
 	if err != nil {
 		t.Fatalf("the box wrote no output: %v", err)
 	}
