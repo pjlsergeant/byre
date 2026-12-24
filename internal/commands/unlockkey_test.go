@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -996,6 +997,14 @@ func TestUnlockKeyWhereListsTemplatesTheCatalogCannotLoad(t *testing.T) {
 
 // failingWriter accepts limit bytes and then fails, or (short) reports a
 // short write with no error, the way a broken writer can.
+// echoingWriter fails with an error that embeds the first 10 bytes it was
+// given, as a writer's error text can.
+type echoingWriter struct{}
+
+func (echoingWriter) Write(p []byte) (int, error) {
+	return 0, fmt.Errorf("write failed near %q", p[:min(len(p), 10)])
+}
+
 type failingWriter struct {
 	limit int
 	short bool
@@ -1023,17 +1032,20 @@ func TestUnlockKeyShowReportsAFailedWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	pw := derivedFor(t, priv, key)
-	for name, w := range map[string]*failingWriter{
-		"error": {limit: 0},
-		"short": {limit: 10, short: true},
+	for name, w := range map[string]io.Writer{
+		"error":  &failingWriter{limit: 0},
+		"short":  &failingWriter{limit: 10, short: true},
+		"echoes": echoingWriter{},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := CredentialsUnlockKeyShow(Streams{Out: w, Err: &bytes.Buffer{}, In: strings.NewReader("")}, proj, false, "")
-			if err == nil || !strings.Contains(err.Error(), "writing the passphrase to stdout failed") {
+			if err == nil || err.Error() != UnlockKeyShowWriteFailed {
 				t.Fatalf("a failed write: %v", err)
 			}
-			if strings.Contains(err.Error(), pw) {
-				t.Fatal("the error carries the passphrase")
+			for i := 0; i+8 <= len(pw); i++ {
+				if strings.Contains(err.Error(), pw[i:i+8]) {
+					t.Fatalf("the error carries a piece of the passphrase: %q", err)
+				}
 			}
 		})
 	}

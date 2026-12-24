@@ -597,12 +597,15 @@ func CredentialsUnlockKeyShow(s Streams, projectDir string, global bool, layer s
 	if werr != nil {
 		// A caller that saves the output (a pipe into a password manager)
 		// must not take a partial line for the passphrase. The writer's
-		// error is reported without the passphrase, whatever it echoes.
-		msg := strings.ReplaceAll(werr.Error(), pw, "(passphrase)")
-		return fmt.Errorf("writing the passphrase to stdout failed (%s) — what was written is not the passphrase; run this again", msg)
+		// own error text is never shown: it can echo any piece of what it
+		// was given.
+		return errors.New(UnlockKeyShowWriteFailed)
 	}
 	return nil
 }
+
+// UnlockKeyShowWriteFailed is show's whole message for a failed write.
+const UnlockKeyShowWriteFailed = "writing the passphrase to stdout failed — what was written is not the passphrase and nothing was saved; run this again"
 
 // unlockKeyHolder is one config file `unlock-key where` inspected.
 type unlockKeyHolder struct {
