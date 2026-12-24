@@ -4,7 +4,8 @@ Status: DESIGN, nothing built. Written 2026-12-24. Answers the TODO.md entry
 "SSH-agent-backed project credentials" (2026-09-08). Amends ADR 0057 when it
 ships; this file is deleted then. This one-lock design replaces an earlier
 two-lock draft that seven reviewers read. Five reviewers have read this
-version once; their findings are folded in and not re-checked.
+version once and Codex twice; findings are folded in. Codex's last three
+points (2026-12-24) were fixed and not re-read. Ratified by Pete for build.
 
 Labels used below, so nothing here hides where it came from:
 
@@ -114,8 +115,9 @@ unlock_key = "ssh-ed25519 AAAAC3..."   # which key produces the passphrase
     same state);
   - `byre credentials list` and `byre status`: degrade, showing the error and
     carrying on;
-  - preset and restore review: one warning line; an interactive apply can go
-    on, `--yes` refuses;
+  - preset review: one warning line; an interactive apply can go on, `--yes`
+    refuses (restore never reaches its review: the archive reader has
+    already refused);
   - `config.Parse` and `backup --no-credentials`: unaffected.
   The remedy is upgrading. The one that matters: a backup taken once a file
   names a key needs this byre or newer to restore. Stated on the security
@@ -206,8 +208,9 @@ real error for a corrupt or oversize identity [CODE], and that stops the
 launch with its own message in every mode, as it does today.
 
 1. `SSH_AUTH_SOCK` unset: say `byre: no SSH agent reachable`, end the pass.
-   Connecting and listing keys share one 2s deadline, set on the connection
-   (the agent client sets none itself): on failure or timeout say `byre: the
+   Connecting and listing keys share one 2s deadline: it bounds the dial
+   itself, and what is left of it is then set on the connection (the agent
+   client sets none itself): on failure or timeout say `byre: the
    SSH agent at <socket> did not answer` (a forwarded socket gone stale looks
    like this), end the pass.
 2. For each key: if the agent does not list it, say `byre: SSH unlock key
@@ -391,7 +394,10 @@ fingerprint; with a public key given, only the files naming that key. It
 reads only, asks the agent nothing, and takes no `--global`/`--layer`. A
 file whose block does not parse, or whose note is malformed, is listed with
 that said, never skipped: after a leak a file byre could not read is one the
-user must look at. Templates are included where they carry a block.
+user must look at. The walk must find every layer a launch could load:
+`ListLayers` skips a layer directory that is a symlink [CODE], while loading
+a layer follows one, so `where` includes symlinked layer directories, and
+lists any entry it could not inspect as such. Templates are included where they carry a block.
 
 **`byre credentials list`** adds one stderr line per cascade file that has a
 block, contributing a row or not: `unlock: passphrase`, `unlock: names SSH
@@ -605,8 +611,10 @@ passphrase for good, so an approval for this key should never be routine."
 - The block's keys are covered by the editor-coverage arm.
 - The offer: a key named above is offered; one named only in the project
   file is not; the nearest above wins.
-- `unlock-key where` over a store with a global file, two layers and two
-  projects, one of them unparseable; filtered by key.
+- `unlock-key where` over a store with a global file, two layers (one a
+  symlinked directory) and two projects, one of them unparseable; filtered
+  by key.
+- The agent dial itself is bounded (a socket path that never accepts).
 - An escape sequence in the socket path.
 - The launch record with files opened by different methods, and an old
   record without the field; `status --data` at its new version.
