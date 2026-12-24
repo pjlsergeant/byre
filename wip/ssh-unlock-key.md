@@ -1,0 +1,446 @@
+# SSH unlock key for credentials
+
+Status: DESIGN, nothing built. Written 2026-12-24. Answers the TODO.md entry
+"SSH-agent-backed project credentials" (2026-09-08). Amends ADR 0057 when it
+ships; this file is deleted then.
+
+Labels used below, so nothing here hides where it came from:
+
+- **[PETE]** -- decided by Pete in conversation, 2026-12-24.
+- **[CALL]** -- the designer's choice; revisable, nobody ruled on it.
+- **[CODE]** -- read in the tree at 59157218.
+- **[TESTED]** -- run in this box, 2026-12-24.
+- **[UNVERIFIED]** -- believed, not checked. Each one names its check.
+
+## The problem
+
+Every `byre develop` that delivers a credential needs that config file's
+passphrase, typed at a prompt or piped with `--credentials=stdin`
+[CODE: `unlockCredentials`, internal/commands/credentials.go]. A
+passphrase typed that often ends up short and reused. [PETE] wants to stop
+typing it, and to approve the unlock from 1Password's SSH agent instead --
+including when byre runs on a remote machine reached over ssh with the agent
+forwarded. The phone (an ssh client whose hardware-key support is FIDO only)
+must still have a way in.
+
+## The design in one paragraph
+
+A config file's credentials already have ONE decryption key, the age identity
+in its `[credentials]` block, stored wrapped under the passphrase [CODE]. This
+adds a second, optional wrapping of that same identity: wrapped to a key
+derived from a signature that an SSH agent makes with one named Ed25519 key.
+At launch byre tries the agent first and falls back to the passphrase. The
+passphrase stays, becomes a long random one kept in a password manager, and is
+the phone's way in. Values, recipient, rows, rekey and the cascade are
+untouched.
+
+## Decisions
+
+1. **[PETE] Built into byre.** No external age plugin. The derivation below is
+   the same trick as `eszio/age-plugin-sshagent` (read and run here [TESTED]:
+   two separate agents holding the same key opened the same file), but byre
+   does not use that binary or its format.
+2. **[PETE] The passphrase lock stays.** The SSH unlock key is an addition,
+   never a replacement. A file can have a passphrase alone, or a passphrase
+   plus one SSH unlock key. There is no file with an SSH unlock key alone.
+3. **[PETE] A dedicated key, said everywhere.** byre expects the SSH unlock
+   key to be an Ed25519 key that exists only for this and is in no
+   `authorized_keys`. byre cannot check that, so it is disclosure, not a gate
+   (PRINCIPLES P1). The sentence is one exported const, printed in the three
+   places of "Surfaces" below.
+4. **[PETE] The editor shows how a file unlocks, prominently.** A standing row
+   on the Env screen and a page behind it (below). The footer-only `r rekey`
+   hint is not enough once there are two locks.
+5. **[CALL] One SSH unlock key per file.** Several keys would need an array
+   of tables in a block that is flat today. The second way in is the
+   passphrase. Revisit only if someone has two agents with different keys and
+   no shared one.
+6. **[CALL] Ed25519 only.** The derivation needs the same signature every
+   time. Ed25519 signatures are deterministic (RFC 8032). `sk-*` (FIDO) keys
+   sign a counter, and RSA and ECDSA signatures are not reliably repeatable
+   across agents. Those types are refused at setup, naming the reason.
+7. **[CALL] The verb is `byre credentials unlock-key set|unset`.** The
+   glossary term is "SSH unlock key". Both names are open to Pete.
+
+## What is stored
+
+Three new keys in the file-local `[credentials]` table, all present or all
+absent:
+
+```toml
+[credentials]
+identity       = "<passphrase-wrapped identity, base64>"   # unchanged
+recipient      = "age1..."                                  # unchanged
+unlock_key     = "ssh-ed25519 AAAAC3..."   # the SSH public key, no comment
+unlock_salt    = "<32 random bytes, base64>"
+unlock_wrapped = "<the same identity, age-encrypted to the derived key, base64>"
+```
+
+- `ParseCredentialsBlock` learns the three keys. **[CALL] A bad SSH lock
+  does not make the block unreadable.** A partial set, an `unlock_key` that
+  is not an `ssh-ed25519` public key, a salt that is not 32 bytes, or
+  `unlock_wrapped` that is not base64, or any of the three holding something
+  other than a string: the block still parses, with its
+  `identity` and `recipient`, and carries one diagnostic string saying what
+  is wrong with the SSH lock. Launch prints it and uses the passphrase;
+  `unlock-key set` and `unlock-key unset` replace or remove the fields. The
+  reason: `EncryptedRows` and `readCredTarget` fail on a block parse error
+  before any unlock or repair runs [CODE], so a strict rule here would stop a
+  launch the passphrase can complete and would leave only a hand edit as the
+  repair. Everything else about the table stays strict: a key that is none of
+  the five, a bad `identity` or `recipient`, and invalid TOML are still
+  errors.
+- Every surface that would state the SSH lock shows the diagnostic in its
+  place when the block carries one: `byre credentials list`, the editor's Env
+  row and unlock page. None of them claims a working SSH key for a damaged
+  lock (a malformed `unlock_key` has no fingerprint to show anyway).
+- The table's decode is strict today (an unknown key is an error) [CODE]. So a
+  byre older than this feature refuses a file that carries an SSH unlock key,
+  with "unknown key", wherever it reads the block (launch, the credentials
+  verbs, review, backup); `config.Parse` itself drops the block and is
+  unaffected [CODE]. That is loud and its remedy is upgrading; accepted.
+- The public key is stored whole, not as a fingerprint, so the signature can
+  be verified against the file and not against whatever the agent lists.
+  Surfaces show its `SHA256:` fingerprint plus the comment the agent reports.
+- None of the three is secret. Disk access learns which SSH key unlocks the
+  file, as it already learns the recipient.
+
+## The derivation (a byte contract)
+
+```
+message   = "byre-credentials-unlock/v1" || 0x00 || unlock_salt
+to_sign   = SSHSIG blob (OpenSSH PROTOCOL.sshsig):
+              "SSHSIG" || string(namespace = "byre-credentials-unlock")
+                       || string("") || string("sha512")
+                       || string(SHA-512(message))
+signature = agent.Sign(unlock_key, to_sign).Blob   # the 64 raw Ed25519 bytes,
+            NOT the agent's wire response (which wraps them as
+            string("ssh-ed25519") || string(sig), 83 bytes)
+            -- verified against unlock_key before use
+secret    = HKDF-SHA256(ikm = signature, salt = unlock_salt,
+                        info = "byre-credentials-unlock/v1/x25519" || 0x00
+                               || SHA-256(unlock_key wire bytes), 32 bytes)
+derived   = age.ParseX25519Identity(upper(bech32("AGE-SECRET-KEY-", secret)))
+            -- age has no constructor from 32 raw bytes; this spelling is the
+            contract
+unlock_wrapped = age.Encrypt(identity string, to derived.Recipient())
+```
+
+- **[CALL] The agent signs an SSHSIG blob, not a bare string.** It is the
+  shape `ssh-keygen -Y sign` and git commit signing send to an agent, so an
+  agent that inspects what it signs has seen it before, and the namespace
+  field is OpenSSH's own domain separation: the blob cannot be an ssh login
+  signature (those begin with a length-prefixed session id) or a git
+  signature (namespace `git`).
+- **[UNVERIFIED] that 1Password's agent signs this and returns the same bytes
+  each time.** Check, on a machine with 1Password, before any code:
+  `echo x > m; ssh-keygen -Y sign -n byre-credentials-unlock -f key.pub m`
+  twice, then compare the two `m.sig` files. Same check through a forwarded
+  agent. If it fails, this design does not work for its main user and stops
+  here.
+- The salt is per file and random, so two files locked to the same SSH key
+  have unrelated derived keys.
+- Wrapping to an age X25519 recipient keeps the encryption inside
+  `filippo.io/age` (P7). What byre owns is the HKDF step that turns a
+  signature into a key.
+- A unit test pins this byte-exact: a fixed SSH key, salt and identity give a
+  fixed `derived` recipient. Changing any constant breaks every stored SSH
+  lock. It does not lose data: the passphrase still opens the file and the
+  lock can be set again.
+
+`golang.org/x/crypto` moves from an indirect to a direct dependency (its `ssh`
+and `ssh/agent` packages; HKDF is the standard library's `crypto/hkdf`).
+
+## Launch
+
+Today: print the plan line, then ask for a passphrase per contributing file,
+root-most first, trying each answer on every still-locked file [CODE].
+
+New, before the first passphrase prompt, for each contributing file that
+carries an SSH unlock key:
+
+1. If `SSH_AUTH_SOCK` is unset, or the socket does not connect within 2s, or
+   listing keys fails or exceeds 2s: skip every file's SSH unlock, say once
+   `byre: no SSH agent reachable -- using passphrases`, continue.
+2. If the agent does not list the file's `unlock_key`: say
+   `byre: <file>: SSH unlock key SHA256:... is not in your agent`, continue.
+3. Otherwise print `byre: asking your SSH agent to unlock <file> credentials
+   (key SHA256:... <comment>)` and request the signature. The wait is for a
+   person (an approval prompt, possibly on another machine), so it is bounded
+   at 60s per signature request [CALL] and Ctrl-C cancels the launch as it
+   does at the passphrase prompt.
+4. Refused or failed: say so in one line, continue. Timed out: say so, and
+   skip the SSH unlock for every remaining file too -- nobody is answering,
+   and three files must not mean three minutes [CALL]. The connection is
+   closed and a late answer is discarded.
+5. Signed: verify the signature against `unlock_key`, derive, decrypt
+   `unlock_wrapped`, parse the identity, and check its recipient equals the
+   block's `recipient`. All good: the file is unlocked, and byre prints
+   `byre: <file> credentials unlocked by SSH key SHA256:... (<comment>)`.
+6. Signed but any check in 5 fails: the stored lock is stale or damaged, or
+   the agent's signatures are not repeatable. Warn, naming the repair
+   (`byre credentials unlock-key set` for that file, with `--global` or
+   `--layer <name>` as `config.CredentialRepair` spells it), continue.
+
+"Continue" always means: that file is still locked and gets the passphrase
+prompt. An SSH unlock problem never stops a launch by itself; only the
+existing passphrase rules do. The recipient check in step 5 matters because
+without it a lock left over from a replaced identity would open the wrong
+identity, every row would then fail as undecryptable, and the launch would
+stop where the passphrase would have worked.
+
+Modes. The SSH pass runs once, after the plan line and before the mode
+dispatch; if it leaves nothing locked, `unlockCredentials` returns there.
+
+- `--credentials=ask` (default): SSH unlock, then prompts for what is left.
+  The no-terminal check applies only when a file is still locked, so a launch
+  with no terminal whose files all opened by SSH key now proceeds; otherwise
+  it stops with today's no-terminal message. [CALL]
+- `--credentials=stdin`: SSH unlock first, then stdin lines for what is left.
+  A launch needing no lines reads none. [CALL] `unlockFromStdin` scans before
+  it checks whether anything is locked [CODE], so it must not be entered with
+  nothing locked: it would wait for a line, or report "0 file(s) still
+  locked" at end of input.
+- `--credentials=skip`: unchanged; the agent is not contacted.
+- An SSH unlock attempt is not one of the three passphrase attempts.
+- To force the passphrase for one launch: `SSH_AUTH_SOCK= byre develop`. No
+  new flag. [CALL]
+
+The consented row set is recorded for an SSH unlock exactly as for a
+passphrase unlock (the keys the plan line counted) [CODE: `unlockedFile`].
+The agent work happens before the setup lock, where the scrypt unwrap already
+happens [CODE].
+
+The launch record's `credential_unlock` keeps its two words (`unlocked`, or
+the skip outcome) [CODE: `credentialUnlockLine` reads anything but `unlocked`
+as "launched without credentials"]. How each file was opened goes in a NEW
+field: a list of `{file, method, key}` in cascade order. `file` is the
+cascade label the record's credential entries already use as their source;
+method is `passphrase` or `ssh-key`; `key` is the SSH key's fingerprint as
+captured at unlock, present only for `ssh-key`. Never a value. A record
+without the field (an older launch) shows no method. `byre status` and its
+JSON render this as its own launch-time list, straight from the record: the
+credential groups status already shows come from the CURRENT cascade [CODE:
+`applyLaunchRecord`], and a method attached to those would be lost when a
+file stops contributing, or pinned on rows that changed since. Nothing here
+is rebuilt from the current config.
+Unknown fields are skipped by older readers, so the record version does not
+move; the implementer confirms that against `LaunchRecordVersion`'s rule.
+
+Files locked to the same SSH key still need one signature each, because the
+salts differ. With an agent that approves per request that is one approval
+per file; 1Password's approve-for-session setting collapses them.
+[UNVERIFIED: 1Password's exact prompt behaviour for repeated requests.]
+
+## Managing the lock
+
+`byre credentials unlock-key set [--key <selector>] [--global | --layer <name>]`
+
+Needs a terminal, as `rekey` does. Agent listing is bounded at 2s and each
+signature request at 60s, as at launch; a timeout or Ctrl-C writes nothing.
+
+1. Refuse if the file has no `[credentials]` block ("nothing to unlock yet --
+   set a credential first").
+2. Print the dedicated-key sentence and, for a layer or the global file, a
+   disclosure written for this command: it changes how the whole file opens,
+   for every project the file reaches. The existing disclosures speak of
+   changing a value, and the global one says every launch will ask for the
+   passphrase [CODE: `globalWriteDisclosure`, `layerWriteDisclosure`]; that
+   sentence is reworded where it is no longer true.
+3. Ask for the file's passphrase and unwrap the identity. (This is the proof
+   that the person adding a lock can already open the file.)
+4. List the agent's `ssh-ed25519` keys. With `--key`: it must match exactly
+   one of them by fingerprint or comment substring, even when the agent holds
+   only one; no match or several is an error listing the candidates. Without
+   `--key`: one eligible key is used, several are listed and the command
+   stops. No eligible key: stop, saying which key types were seen and why
+   they do not qualify.
+5. New random salt. Request the signature TWICE and compare; different bytes
+   refuse the key as not repeatable. Verify, derive, wrap.
+6. Compare-and-swap the three keys into the file under the lock that owns
+   that file, through `writeCredTarget` as rekey does [CODE]. The passphrase
+   work and both signatures happen before the lock is taken.
+
+Setting over an existing SSH unlock key replaces it.
+
+`byre credentials unlock-key unset [--global | --layer <name>]` removes the
+three keys. It asks for nothing: removing a way in needs no secret, as
+`unset` of a row needs none.
+
+`byre credentials list` adds one line per file: `unlock: passphrase` or
+`unlock: passphrase, SSH key SHA256:...`.
+
+Interactions with what exists:
+
+- **Passphrase rekey** leaves the SSH lock valid, because the identity does
+  not change. `setCredentialsBlock` writes `identity` and `recipient` and
+  leaves other keys in the table alone [CODE]; a test pins that.
+- **Minting an identity** happens only where a file has no block [CODE], so
+  byre never writes a new identity beside an old SSH lock. A hand edit can;
+  launch step 6 covers it.
+- **The first credential in a file** asks for a passphrase only, as today.
+  The SSH unlock key is added afterwards. [CALL]
+- **`byre backup --no-credentials`** strips credentials from the stored
+  config [CODE]; the implementer confirms the three new keys go with the
+  block. A normal backup carries them byte for byte, and they are useless
+  without the SSH key.
+- **Preset review** (`credentialBlockLine`, internal/commands/review.go)
+  compares `identity` and `recipient` today [CODE]. It gains a line when an
+  SSH unlock key appears, changes or vanishes. All three fields are
+  compared, so a changed salt or wrapping under the same public key shows
+  too; no ciphertext is displayed. The line is a credential review line: it
+  trips the `preset apply --yes` refusal (ADR 0063), including on a file with
+  a block and no rows, and that is intended. It is worded more quietly than
+  an identity replacement, because a writer who cannot already open the file
+  cannot make a working lock (wrapping needs the identity): the worst a
+  hostile preset does is remove or break the lock and send the user back to
+  the passphrase. The restore review shares the line. Because a damaged SSH
+  lock no longer fails the block parse, review loses the warning a parse
+  error gives it today [CODE: `credentialReviewLines`]: so a diagnostic on
+  either side is itself a credential review line, and the three fields are
+  compared as they are written in the file, not as decoded, so two different
+  damaged values with the same diagnostic still show as a change.
+
+## The editor
+
+Reached through the existing `configui.CredentialAdmin` seam, which gains the
+lock's read and its two writes, held to the editor's drift baseline exactly as
+`Set` and `Rekey` are [CODE].
+
+- **A standing row at the top of the Env list**, present whenever the file
+  has a `[credentials]` block: `Unlock: passphrase` or
+  `Unlock: passphrase + SSH key SHA256:...`.
+- **Enter opens the unlock page** for this file: one entry per lock.
+  Passphrase: change it (today's rekey modal). SSH unlock key: add, replace,
+  remove. The page carries the dedicated-key sentence above the key picker,
+  and the cross-project disclosure for a layer or the global file.
+- **Adding** asks for the passphrase, then lists the agent's Ed25519 keys to
+  pick from, then shows "waiting for your SSH agent to approve" with `esc` to
+  cancel while the two signatures are made. The agent work runs off the
+  update loop (the existing credential seam is called synchronously from the
+  update handler [CODE], which would leave `esc` unread during the wait).
+  `esc` or a timeout closes the connection and writes nothing; an answer that
+  arrives afterwards is discarded.
+- **`r`** on the Env list opens the same page (it opens the rekey modal
+  today).
+- No agent, or no Ed25519 key in it: the page says so and names the CLI verb;
+  the passphrase entry still works.
+
+The row and page wording and layout are settled against the real screen when
+built, not from this text. Each of the three editors (project, layer, global)
+shows its own file's locks.
+
+## What byre claims, and stops claiming (ADR 0057 amendment)
+
+- **At rest.** Today: "the passphrase is the protection". With an SSH unlock
+  key the file opens to the passphrase OR to anyone who can get one signature
+  from an agent holding that key. The claim is as strong as the weaker of the
+  two.
+- **One signature is the key for good.** Whoever obtains the signature for a
+  file's salt can open every copy of that file that carries that lock,
+  forever. Removing or replacing the lock does not help against a copy
+  already taken. The remedy is the existing one for a leaked file plus
+  passphrase, and it has three parts: change the credentials themselves at
+  whoever issued them (nothing else un-leaks a value); take the rows out and
+  delete the file's whole `[credentials]` block, SSH lock fields included;
+  set the new values, which mints a new identity. Unsetting the rows alone
+  is not enough: the block outlives its last row by design [CODE, ADR 0057]
+  and the next `set` would reuse the same identity.
+- **Per-launch consent.** Today the passphrase entry is the consent act. With
+  an SSH unlock key the act is whatever the agent demands: an approval in
+  1Password, a confirm for a key added with `ssh-add -c`, or nothing at all
+  for a plain agent. byre does not detect which. It prints which key opened
+  which file on every launch, and the security page says a silent agent means
+  a silent unlock.
+- **Forwarded agents.** A machine the agent is forwarded to can request the
+  signature. On the machine running byre that is the point. On any other
+  machine it is a reason for the key to be dedicated: a dedicated key that
+  leaks opens byre credentials and nothing else.
+- **The box.** byre does not pass the host's agent socket into a box
+  [CODE: no `SSH_AUTH_SOCK` handling outside tests]. A user who mounts it in
+  gives the AI agent the means to derive the unlock key for any config file
+  it can read (with `--self-edit`, the project's). Disclosed on the security
+  page; not gated (P1).
+- **Self-edit plus a silent agent.** A box with `--self-edit` can write its
+  project's config, and ADR 0057 already accepts that it can mint a row. Today
+  that row is delivered only after a passphrase is typed. With an SSH unlock
+  key on an agent that approves silently, it is delivered with nothing asked:
+  the plan line and the "unlocked by SSH key" line are the only signs.
+- **Not defended, unchanged:** the AI agent reading the credentials it is
+  handed, the user's own mounts, integrity of the config files.
+
+## Surfaces that carry the dedicated-key sentence
+
+One exported const, three printers: `unlock-key set` before it asks for
+anything, the editor's unlock page, and `byre credentials unlock-key --help`.
+The security page and the configuration reference state it in their own
+prose.
+
+The key comment is text from outside byre (whoever added the key to the agent
+wrote it). Every printer bounds it and passes it through byre's terminal
+escaping, as other outside text is (P4); a test covers a comment carrying an
+escape sequence. Comments are not stored, so a surface with no agent to ask
+(`list`, the Env row, `byre status`) shows the fingerprint alone.
+
+Draft: "Use an SSH key made only for this, in no authorized_keys: anything
+that can ask your agent for one signature with it can open these credentials
+for good."
+
+## Not in this cut
+
+- More than one SSH unlock key per file (decision 5).
+- An SSH unlock key with no passphrase.
+- Changing a forgotten passphrase by proving the SSH key. Possible (the key
+  opens the identity), and worth a TODO; the passphrase is expected to live in
+  a password manager.
+- Any FIDO (`sk-*`) path. Those signatures cannot derive a key.
+- Windows named-pipe agents. Unix socket only; elsewhere byre says no agent
+  is reachable and uses the passphrase.
+
+## Tests
+
+- Unit, with an in-process agent (`agent.NewKeyring`): the byte contract; set
+  then unlock; each launch branch 1-6 asserted by its identifying fragment;
+  refusal of `sk-*`, RSA and ECDSA keys naming the rule; an agent that
+  returns different signatures refused at set; a partial or wrong-typed set of
+  `unlock_*` keys gives the block diagnostic, never a parse error; rekey keeps the lock; preset review lines.
+- A fake agent that never answers, to pin the 2s and 60s bounds (with the
+  bounds shortened through a test seam): at launch, where the first timeout
+  ends the SSH pass for the remaining files; at `unlock-key set`, for each of
+  its two requests; and a cancel followed by a late answer, which writes
+  nothing.
+- `--credentials=stdin` with every file opened by SSH key and an input reader
+  that fails the test if it is read.
+- A block with a damaged SSH lock still launches by passphrase, and
+  `unlock-key unset` repairs it.
+- The launch record with files opened by different methods, and an old
+  record without the field.
+- Preset review: each of the three fields changed alone; a block with no
+  rows; `--yes` refused; damage that is unchanged, and two different damaged
+  values that share a diagnostic.
+- `list` and the Env row over a damaged lock show the diagnostic.
+- Gated (`BYRE_DOCKER_TESTS=1`): a launch with no terminal and a real
+  `ssh-agent` delivers a credential into the box.
+- TUI: the Env row in both states; the unlock page; add and remove.
+- Field checks, none of which this box can run. Before any code (build step
+  0): 1Password's agent, locally and forwarded, with the result recorded
+  here. Before release: `ssh-add -c`; a forwarded socket gone stale inside
+  tmux.
+
+## Docs when it ships
+
+ADR 0057 amendment and its index arms; GLOSSARY ("SSH unlock key", and the
+`[credentials]` block definition); security-model page; configuration
+reference; a how-do-i page; the commands page pin; QA-PLAYBOOK journey;
+CHANGES.md; remove the TODO.md entry.
+
+## Build order
+
+0. The 1Password check under "The derivation". Stop if it fails.
+1. `internal/credentials`: derivation, wrap, unwrap, the byte-contract test.
+2. `internal/config`: the three block keys; a bad or partial set gives a
+   carried diagnostic, not a parse error.
+3. `unlock-key set|unset`, `list` line, preset review lines.
+4. Launch: the agent pass, the mode rules, the launch record field.
+5. Editor: the seam methods, the Env row, the unlock page.
+6. Docs sweep.
