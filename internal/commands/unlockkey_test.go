@@ -23,6 +23,7 @@ import (
 	"github.com/pjlsergeant/byre/internal/config"
 	"github.com/pjlsergeant/byre/internal/credentials"
 	"github.com/pjlsergeant/byre/internal/hostopen"
+	"github.com/pjlsergeant/byre/internal/packages"
 	"github.com/pjlsergeant/byre/internal/tomldoc"
 )
 
@@ -931,4 +932,81 @@ func TestPresetApplyYesRefusesAnUnlockKeyChange(t *testing.T) {
 	assertPresetApplyYesCredentialRefusal(t, presetCredentialRefusalCase{
 		"unlock key appearing", preset, store, "makes the file's credentials unlock with SSH key",
 	})
+}
+
+// Templates the catalog cannot load are still files on this machine: each
+// is an entry, and so is a catalog that does not load at all.
+func TestUnlockKeyWhereListsTemplatesTheCatalogCannotLoad(t *testing.T) {
+	testPaths(t)
+	home := mustHome(t)
+	bad := filepath.Join(home, "templates", "broken", "template.config")
+	if err := hostopen.PlainMkdirAll(filepath.Dir(bad), 0o755, hostopen.TestHarness); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.AtomicWrite(bad, "[credentials\nnot toml"); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := CredentialsUnlockKeyWhere(Streams{Out: &out, Err: &bytes.Buffer{}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "template broken\t"+bad) || !strings.Contains(got, "the catalog cannot load it") {
+		t.Fatalf("an unloadable template is not listed:\n%s", got)
+	}
+
+	old := whereCatalog
+	t.Cleanup(func() { whereCatalog = old })
+	whereCatalog = func(string) (*packages.Catalog, error) { return nil, errors.New("index unreadable") }
+	out.Reset()
+	if err := CredentialsUnlockKeyWhere(Streams{Out: &out, Err: &bytes.Buffer{}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "templates\t") || !strings.Contains(got, "the package catalog did not load") || !strings.Contains(got, "index unreadable") {
+		t.Fatalf("a catalog failure is not an entry:\n%s", got)
+	}
+}
+
+// failingWriter accepts limit bytes and then fails, or (short) reports a
+// short write with no error, the way a broken writer can.
+type failingWriter struct {
+	limit int
+	short bool
+	got   bytes.Buffer
+}
+
+func (w *failingWriter) Write(p []byte) (int, error) {
+	n := min(len(p), w.limit)
+	w.got.Write(p[:n])
+	w.limit -= n
+	if n < len(p) && !w.short {
+		return n, errors.New("broken pipe")
+	}
+	return n, nil
+}
+
+// A stdout that fails, or takes only part of the line, is an error: a saved
+// partial passphrase is worse than none. The error never carries it.
+func TestUnlockKeyShowReportsAFailedWrite(t *testing.T) {
+	proj, _ := projectWithCredential(t, "typed-pw")
+	priv, key := unlockTestKey(t, 7)
+	agentSeam(t, newTestAgent(t, "", priv))
+	passphraseSeam(t, "typed-pw")
+	if err := CredentialsUnlockKeySet(ttyStreams(&bytes.Buffer{}), proj, []string{key.String()}, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	pw := derivedFor(t, priv, key)
+	for name, w := range map[string]*failingWriter{
+		"error": {limit: 0},
+		"short": {limit: 10, short: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := CredentialsUnlockKeyShow(Streams{Out: w, Err: &bytes.Buffer{}, In: strings.NewReader("")}, proj, false, "")
+			if err == nil || !strings.Contains(err.Error(), "writing the passphrase to stdout failed") {
+				t.Fatalf("a failed write: %v", err)
+			}
+			if strings.Contains(err.Error(), pw) {
+				t.Fatal("the error carries the passphrase")
+			}
+		})
+	}
 }

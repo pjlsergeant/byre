@@ -14,6 +14,7 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -570,7 +571,18 @@ func CredentialsUnlockKeyShow(s Streams, projectDir string, global bool, layer s
 		return fmt.Errorf("%s (%s): %w", t.label, t.path, err)
 	}
 	fmt.Fprintf(s.Err, "byre: %s.\n", UnlockKeyShowSecretWarning)
-	fmt.Fprintln(s.Out, pw)
+	line := pw + "\n"
+	n, werr := io.WriteString(s.Out, line)
+	if werr == nil && n != len(line) {
+		werr = io.ErrShortWrite
+	}
+	if werr != nil {
+		// A caller that saves the output (a pipe into a password manager)
+		// must not take a partial line for the passphrase. The writer's
+		// error is reported without the passphrase, whatever it echoes.
+		msg := strings.ReplaceAll(werr.Error(), pw, "(passphrase)")
+		return fmt.Errorf("writing the passphrase to stdout failed (%s) — what was written is not the passphrase; run this again", msg)
+	}
 	return nil
 }
 
@@ -676,18 +688,36 @@ func unlockKeyHolders(home string) []unlockKeyHolder {
 		}
 	}
 
-	if cat, err := builtins.LoadCatalogRaw(home); err == nil && cat != nil {
-		for _, ent := range cat.ListLoadable(packages.KindTemplate) {
-			raw, err := ent.ReadPrimary()
+	// Every template row, the ones the catalog marks invalid or in conflict
+	// included: such a file still sits on this machine with whatever block
+	// it carries, and after a leak it is one more file to look at. A catalog
+	// that will not load at all is an entry of its own, not a silent
+	// absence of templates.
+	cat, err := whereCatalog(home)
+	switch {
+	case err != nil:
+		out = append(out, unlockKeyHolder{label: "templates", path: filepath.Join(home, packages.StoreSubdir(packages.KindTemplate)), readErr: fmt.Errorf("the package catalog did not load: %w", err)})
+	case cat != nil:
+		for _, ent := range cat.List(packages.KindTemplate) {
 			path := "(bundled)"
 			if ent.Dir != "" {
 				path = filepath.Join(ent.Dir, ent.Primary)
 			}
+			switch ent.Provenance {
+			case packages.ProvInvalid, packages.ProvConflict:
+				out = append(out, unlockKeyHolder{label: "template " + ent.ID, path: path, readErr: fmt.Errorf("the catalog cannot load it (%s): %s", ent.Provenance, ent.Reason)})
+				continue
+			}
+			raw, err := ent.ReadPrimary()
 			out = append(out, unlockKeyHolder{label: "template " + ent.ID, path: path, raw: raw, readErr: err})
 		}
 	}
 	return out
 }
+
+// whereCatalog is the catalog `where` walks; a var so a test can make it
+// fail.
+var whereCatalog = builtins.LoadCatalogRaw
 
 // credentialUnlockNote is what one cascade file's block says today about how
 // it unlocks: by a typed passphrase, by naming an SSH key, or a diagnostic.
