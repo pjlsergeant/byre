@@ -388,6 +388,13 @@ type CredentialsBlock struct {
 // UnlockKeyField is the [credentials] key naming a file's SSH unlock key.
 const UnlockKeyField = "unlock_key"
 
+// CredentialsBlockKeys is every key the [credentials] table may carry, in
+// the order its unknown-key refusal names them. The block is not part of
+// Config, so the editor-coverage guard that walks Config cannot see these;
+// it walks this list instead, and a key added here without an editor row
+// fails it.
+var CredentialsBlockKeys = []string{"identity", "recipient", UnlockKeyField}
+
 // ParseCredentialsBlock reads the [credentials] table out of one config
 // file's bytes. ok is false when the file carries no block.
 //
@@ -418,8 +425,8 @@ func ParseCredentialsBlock(raw []byte) (CredentialsBlock, bool, error) {
 		// the message below: k is file-sourced text, and the type refusal
 		// echoed it raw and unbounded (a pasted wall, or an ESC, onto the
 		// terminal a develop refusal prints to).
-		if k != "identity" && k != "recipient" && k != UnlockKeyField {
-			return CredentialsBlock{}, false, fmt.Errorf("credentials: unknown key %q (want identity, recipient, %s)", credentials.Echo(k), UnlockKeyField)
+		if !slices.Contains(CredentialsBlockKeys, k) {
+			return CredentialsBlock{}, false, fmt.Errorf("credentials: unknown key %q (want %s)", credentials.Echo(k), strings.Join(CredentialsBlockKeys, ", "))
 		}
 		// A non-string unlock_key stays a parse error like any other
 		// mistyped key: byre never writes one, and replacing a table or an

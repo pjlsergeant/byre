@@ -30,6 +30,7 @@ const (
 	rowOffered                    // a declared-but-closed egress door (ADR 0020)
 	rowHostEnv                    // env_from_host passthrough (ADR 0026); editable via the Source picker
 	rowEnvDoc                     // a skill-documented consumed var nothing provides; suggestion only
+	rowUnlock                     // the Env list's standing row: how this file's credentials unlock
 )
 
 // listRow is one row of a list screen's effective view. idx points into the
@@ -752,6 +753,9 @@ func (m model) envRows() []listRow {
 		localIdx[kv.Key] = i
 	}
 	var rows []listRow
+	if r, ok := m.unlockRow(); ok {
+		rows = append(rows, r)
+	}
 	lowerEnv := m.lowerNow().Env
 	for _, k := range slices.Sorted(maps.Keys(lowerEnv)) {
 		k := k

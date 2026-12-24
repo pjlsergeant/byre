@@ -54,6 +54,8 @@ type fakeCredAdmin struct {
 	// because the baseline was re-read from disk instead of taken from the
 	// write.
 	concurrent func()
+	// u is the SSH unlock key half of the fake (unlock_test.go).
+	u fakeUnlock
 }
 
 func newFakeCredAdmin() *fakeCredAdmin {
@@ -80,11 +82,21 @@ func (f *fakeCredAdmin) Set(w CredentialWrite) (CredentialResult, error) {
 	}
 	minted := false
 	if f.identity == nil {
-		wrapped, recipient, err := credentials.NewIdentity(w.Passphrase)
+		pw := w.Passphrase
+		if w.UnlockKey != nil {
+			c, ok := w.UnlockKey.(*fakeChecked)
+			if !ok {
+				return CredentialResult{}, errors.New("an SSH unlock key this fake did not check")
+			}
+			pw = c.passphrase
+			k := c.key
+			f.u.key = &k
+		}
+		wrapped, recipient, err := credentials.NewIdentity(pw)
 		if err != nil {
 			return CredentialResult{}, err
 		}
-		f.identity, f.recipient, f.passphrase = wrapped, recipient, w.Passphrase
+		f.identity, f.recipient, f.passphrase = wrapped, recipient, pw
 		f.mints++
 		minted = true
 	}
@@ -126,6 +138,7 @@ func (f *fakeCredAdmin) Rekey(current, newPw string, base CredentialBase) (Crede
 		return CredentialResult{}, err
 	}
 	f.identity, f.passphrase = wrapped, newPw
+	f.u.key, f.u.diag = nil, ""
 	after, err := f.applyRekeyToFile()
 	if err != nil {
 		return CredentialResult{}, err
@@ -153,6 +166,13 @@ func (f *fakeCredAdmin) applyRekeyToFile() ([]byte, error) {
 		return nil, err
 	}
 	if err := doc.SetKey([]string{"credentials"}, "recipient", strconv.Quote(f.recipient)); err != nil {
+		return nil, err
+	}
+	if f.u.key != nil {
+		if err := doc.SetKey([]string{"credentials"}, config.UnlockKeyField, strconv.Quote(f.u.key.String())); err != nil {
+			return nil, err
+		}
+	} else if err := doc.RemoveKey([]string{"credentials"}, config.UnlockKeyField); err != nil {
 		return nil, err
 	}
 	out := doc.Bytes()
@@ -187,6 +207,11 @@ func (f *fakeCredAdmin) applyToFile(w CredentialWrite, row string, minted bool) 
 		}
 		if err := doc.SetKey([]string{"credentials"}, "recipient", strconv.Quote(f.recipient)); err != nil {
 			return nil, err
+		}
+		if f.u.key != nil {
+			if err := doc.SetKey([]string{"credentials"}, config.UnlockKeyField, strconv.Quote(f.u.key.String())); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if w.RemoveEnv != "" {
@@ -1134,8 +1159,8 @@ func TestRekeyIsReachableOnlyWithAWritePathAndAnIdentity(t *testing.T) {
 		t.Fatalf("the Env list with an identity does not name rekey:\n%s", v)
 	}
 	opened, _ := ready.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
-	if opened.(model).mode != modeCredRekey {
-		t.Fatalf("r opened mode %v, want the rekey modal", opened.(model).mode)
+	if opened.(model).mode != modeCredUnlock {
+		t.Fatalf("r opened mode %v, want the unlock page", opened.(model).mode)
 	}
 }
 
@@ -1169,10 +1194,18 @@ func typeCredRekey(t *testing.T, m model, current, newPw, confirm string) model 
 	return next.(model)
 }
 
+// openRekey reaches the rekey modal the way a user does: r opens the unlock
+// page, and its last action is the passphrase change.
 func openRekey(t *testing.T, m model) model {
 	t.Helper()
 	next, _ := m.updateList(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
 	got := next.(model)
+	if got.mode != modeCredUnlock {
+		t.Fatalf("mode = %v, want the unlock page", got.mode)
+	}
+	got.unlock.focus = len(got.unlockActions()) - 1
+	next, _ = got.updateCredUnlock(tea.KeyMsg{Type: tea.KeyEnter})
+	got = next.(model)
 	if got.mode != modeCredRekey {
 		t.Fatalf("mode = %v, want the rekey modal", got.mode)
 	}

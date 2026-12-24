@@ -86,6 +86,9 @@ func (m model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.status = skillRowNote(r)
 			return m, nil
 		}
+		if r.kind == rowUnlock {
+			return m.openCredUnlock()
+		}
 		if r.kind == rowEnvDoc {
 			// The obvious move on reading a suggestion is "set it": open the
 			// add editor with the key prefilled, cursor on the value. An
@@ -124,10 +127,10 @@ func (m model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.accelerate(rows[m.listCur], "o")
 		}
 	case "r":
-		// Rekey is an Env-list action, not a row action: it wraps the
-		// file's identity, not a row. Hidden unless this editor can write
-		// credentials AND the file already has an identity — a surface that
-		// can only refuse is a hole, not a door.
+		// The unlock page is an Env-list action, not a row action: it is
+		// about the file's identity, not a row. Hidden unless this editor
+		// can write credentials AND the file already has an identity — a
+		// surface that can only refuse is a hole, not a door.
 		if m.listField != fEnv || !m.canWriteCredentials() {
 			return m, nil
 		}
@@ -139,7 +142,7 @@ func (m model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if !m.credHasIdentity {
 			return m, nil
 		}
-		return m.openCredRekey(), nil
+		return m.openCredUnlock()
 	}
 	return m, nil
 }
@@ -521,6 +524,9 @@ func (m model) deadEndNote(f fieldID, r listRow) string {
 	}
 	if r.kind == rowEnvDoc {
 		return "a suggestion from " + r.source + " — press enter to set it here"
+	}
+	if r.kind == rowUnlock {
+		return "how this file's credentials unlock — press enter to change it"
 	}
 	return ""
 }
@@ -1696,7 +1702,7 @@ func (m model) viewList() string {
 func (m model) listHelp() string {
 	pairs := []string{"↑/↓", "move", "enter", "actions", "a", "add"}
 	if m.canRekey() {
-		pairs = append(pairs, "r", "rekey")
+		pairs = append(pairs, "r", "unlock / rekey")
 	}
 	pairs = append(pairs, "^s", "save", "esc", "back")
 	return helpLine(pairs...)
@@ -1761,6 +1767,8 @@ func rowAnnotation(r listRow) string {
 			guidance = r.vals[0]
 		}
 		return " — " + guidance + "  (suggested by " + r.source + ")"
+	case rowUnlock:
+		return "  (enter to change)"
 	}
 	return ""
 }

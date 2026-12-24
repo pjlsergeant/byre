@@ -20,6 +20,7 @@ package configui
 // the editor holds no passphrase.
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -67,6 +68,79 @@ type CredentialAdmin interface {
 	// the bytes as written, under the lock — the editor's new save
 	// baseline, for the same reason Set returns them.
 	Rekey(current, newPw string, base CredentialBase) (CredentialResult, error)
+
+	// Unlock reads how this file unlocks today: whether it carries a
+	// [credentials] block, the SSH unlock key it names, or why its
+	// unlock_key is not a usable key. What the file SAYS -- the note is not
+	// checked until an unlock.
+	Unlock() (UnlockState, error)
+	// UnlockDisclosure is the warning a layer or the global file carries
+	// when how it unlocks changes: every credential in it, for every
+	// project it reaches. Empty for a project config.
+	UnlockDisclosure() string
+	// UnlockKeyAbove is the SSH unlock key a new identity here is offered:
+	// the nearest file ABOVE this one that names one, and that file's name.
+	// A key named only in this file is never offered.
+	UnlockKeyAbove() (key credentials.UnlockKey, from string, ok bool)
+	// ProbeAgent connects to the SSH agent and lists its keys, within the
+	// connect bound: nil means an agent answered. Called off the update
+	// loop.
+	ProbeAgent() error
+	// CheckUnlockKey asks the agent to sign twice with key and checks the
+	// two match and verify. Called off the update loop; ctx ending closes
+	// the agent connection, so an in-flight request returns at once and
+	// its answer is never read. Writes nothing.
+	CheckUnlockKey(ctx context.Context, key credentials.UnlockKey) (CheckedUnlockKey, error)
+	// PlanUnlockKey is the check plus the search for this file's current
+	// passphrase that `unlock-key set` makes, against the editor's
+	// baseline. Off the update loop and cancelled through ctx, as
+	// CheckUnlockKey is. Writes nothing.
+	PlanUnlockKey(ctx context.Context, key credentials.UnlockKey, base CredentialBase) (UnlockKeyPlan, error)
+	// SetUnlockKey is the plan's write: the identity re-wrapped under the
+	// key's passphrase and unlock_key written, in one compare-and-swap held
+	// to base. current is the typed passphrase a plan that NeedsCurrent
+	// asks for, "" otherwise.
+	SetUnlockKey(plan UnlockKeyPlan, current string, base CredentialBase) (CredentialResult, error)
+	// UnsetUnlockKey removes unlock_key, held to base. The passphrase is
+	// unchanged.
+	UnsetUnlockKey(base CredentialBase) (CredentialResult, error)
+}
+
+// UnlockState is how one file unlocks, as the file says it.
+type UnlockState struct {
+	Block  bool                  // the file carries a [credentials] block
+	Key    credentials.UnlockKey // the SSH unlock key it names, when HasKey
+	HasKey bool
+	// Diagnostic is a present unlock_key that is not a usable key, with its
+	// repair; "" otherwise.
+	Diagnostic string
+}
+
+// CheckedUnlockKey is an SSH unlock key the agent has just signed with,
+// twice and the same way. It carries the passphrase that signature
+// produced, which nothing here can read: a write hands it back to the seam
+// that made it, so the passphrase reaches no field the editor renders.
+type CheckedUnlockKey interface {
+	Fingerprint() string
+	// Comment is the agent's comment for the key, already bounded and
+	// terminal-escaped; "" when there is none.
+	Comment() string
+}
+
+// UnlockKeyPlan is a checked key plus what `unlock-key set` found about
+// the file's current passphrase.
+type UnlockKeyPlan interface {
+	CheckedUnlockKey
+	// InForce: the file already unlocks with this key and names it.
+	InForce() bool
+	// NeedsCurrent: byre could not open the file without asking, so the
+	// write needs its current passphrase typed.
+	NeedsCurrent() bool
+	// Notes are what the search found on the way (a stale note, a key the
+	// agent does not hold), already escaped.
+	Notes() []string
+	// Replaced is the fingerprint of a different key this write replaces.
+	Replaced() string
 }
 
 // CredentialBase is the file as the editor last knew it: its drift baseline
@@ -99,6 +173,11 @@ type CredentialWrite struct {
 	// credential, and is unused on every later one (values encrypt to the
 	// file's cleartext recipient).
 	Passphrase string
+	// UnlockKey is the other choice on a file's first credential: the
+	// identity is minted under the passphrase this checked key produced,
+	// and the file names the key. Its own field and never Passphrase: a
+	// non-empty Passphrase is how the write path knows one was chosen.
+	UnlockKey CheckedUnlockKey
 	// RemoveEnv is the [env] literal this row converts FROM, empty when the
 	// accept converts nothing. The literal must go in the same write: while it
 	// is there it takes the key out of env_from_host entirely.
@@ -287,7 +366,14 @@ func (m model) commitCredentialUnchanged(orig model, was string) model {
 // writes the same value back, unchanged, instead of reconciling it away) and
 // the buffer surgery below only mirrors what the file already says.
 func (m model) writeCredential(p pendingCredential, passphrase string) model {
-	w := CredentialWrite{Key: p.key, Kind: p.kind, Value: p.value, Passphrase: passphrase, Base: m.credentialBase()}
+	return m.writeCredentialWith(p, passphrase, nil)
+}
+
+// writeCredentialWith is writeCredential with the first-credential modal's
+// other choice: unlock, when non-nil, is the checked SSH unlock key the
+// identity this write mints is locked to.
+func (m model) writeCredentialWith(p pendingCredential, passphrase string, unlock CheckedUnlockKey) model {
+	w := CredentialWrite{Key: p.key, Kind: p.kind, Value: p.value, Passphrase: passphrase, UnlockKey: unlock, Base: m.credentialBase()}
 	if p.envIdx >= 0 {
 		w.RemoveEnv = m.env[p.envIdx].Key
 	}
@@ -327,6 +413,13 @@ func (m model) writeCredential(p pendingCredential, passphrase string) model {
 	// already there), so the Env list's rekey surface can appear without
 	// another probe.
 	m.credHasIdentity = true
+	// The standing row follows the write: a first credential locked to a
+	// key names it from here on.
+	if st, err := m.creds.Unlock(); err == nil {
+		m.credUnlock = st
+	} else {
+		m.credUnlock = UnlockState{Block: true}
+	}
 	if clean {
 		// A buffer that was clean stays clean: the one change it just took is
 		// already on disk, WHOLE (the row and the rows it replaced), and a
@@ -433,16 +526,16 @@ func (m model) canRekey() bool {
 // answer costs a file read and a parse, and the decision that matters (does
 // this write mint an identity) is taken again, freshly, at accept.
 func (m *model) probeCredentialIdentity() {
-	m.credHasIdentity, m.credProbeErr = false, ""
+	m.credHasIdentity, m.credProbeErr, m.credUnlock = false, "", UnlockState{}
 	if !m.canWriteCredentials() {
 		return
 	}
-	has, err := m.creds.HasIdentity()
+	st, err := m.creds.Unlock()
 	if err != nil {
 		m.credProbeErr = err.Error()
 		return
 	}
-	m.credHasIdentity = has
+	m.credHasIdentity, m.credUnlock = st.Block, st
 }
 
 // orphanCredentialRows counts the credential rows this file carries that
@@ -476,28 +569,76 @@ func (m model) openCredPass() model {
 		in.Prompt = ""
 		m.credPassInputs[i] = in
 	}
-	m.credPassInputs[0].Focus()
 	m.credPassFocus = 0
 	m.credPassErr = ""
+	m.credPassDone = ""
+	key := textinput.New()
+	key.Prompt = ""
+	key.Placeholder = "ssh-ed25519 AAAA… (paste what `ssh-add -L` prints)"
+	key.CharLimit = 8192
+	key.Width = keyInputWidth(m.width, "SSH public key: ")
+	m.credPassKeyInput = key
+	// The offer: a key a file ABOVE this one names is pre-selected, so
+	// Enter on the choice row accepts it. Without one the modal opens on
+	// the passphrase, with focus where typing goes, as it always has.
+	m.credPassAbove, m.credPassUseKey, m.credPassOnChoice = nil, false, false
+	if k, from, ok := m.creds.UnlockKeyAbove(); ok {
+		m.credPassAbove = &offeredUnlockKey{key: k, from: from}
+		m.credPassUseKey, m.credPassOnChoice = true, true
+		m.credPassKeyInput.SetValue(k.String())
+	} else {
+		m.credPassInputs[0].Focus()
+	}
 	m.mode = modeCredPass
 	m.status = ""
 	m.errMsg = ""
 	return m
 }
 
+// clearCredPass empties every input the modal holds a secret or a key in.
+func (m *model) clearCredPass() {
+	m.credPassInputs[0].SetValue("")
+	m.credPassInputs[1].SetValue("")
+	m.credPassKeyInput.SetValue("")
+}
+
 func (m model) updateCredPass(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.credPassDone != "" {
+		// The write has landed; the instruction stays until a key says it
+		// was read.
+		m.credPassDone = ""
+		m.mode = modeList
+		return m, nil
+	}
+	if m.agent != nil {
+		// The one thing a wait answers to is its cancel. The modal stays:
+		// a typed passphrase is still a way forward.
+		switch msg.String() {
+		case "esc", "ctrl+q", "ctrl+c":
+			m.cancelAgent()
+			m.credPassErr = UnlockCancelledNote
+		}
+		return m, nil
+	}
 	switch msg.String() {
 	case "esc", "ctrl+q", "ctrl+c":
 		// Back to the form with the value still in its (masked) input and
 		// nothing written: no identity, no row, no file touched.
 		m.credPending = nil
-		m.credPassInputs[0].SetValue("")
-		m.credPassInputs[1].SetValue("")
+		m.clearCredPass()
 		m.mode = modeItem
 		m.itemErr = "nothing was written — a credential needs this file's passphrase"
 		return m, nil
-	case "tab", "down", "shift+tab", "up":
-		return m.focusCredPass(1 - m.credPassFocus), nil
+	case "tab", "down":
+		return m.focusCredPassStop((m.credPassStop() + 1) % m.credPassStops()), nil
+	case "shift+tab", "up":
+		return m.focusCredPassStop((m.credPassStop() + m.credPassStops() - 1) % m.credPassStops()), nil
+	case "left", "right", " ":
+		if m.credPassOnChoice {
+			m.credPassUseKey = !m.credPassUseKey
+			m.credPassErr = ""
+			return m, nil
+		}
 	case "ctrl+s":
 		// ^s saves everywhere else in this editor; here it would write the
 		// file underneath an open decision. Say that instead of swallowing
@@ -505,6 +646,12 @@ func (m model) updateCredPass(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.credPassErr = "finish this passphrase, or esc to cancel it — ^s saves the rest of the screen after that"
 		return m, nil
 	case "enter":
+		if m.credPassUseKey {
+			return m.submitCredPassKey()
+		}
+		if m.credPassOnChoice {
+			return m.focusCredPassStop(1), nil
+		}
 		if m.credPassFocus == 0 {
 			return m.focusCredPass(1), nil
 		}
@@ -525,12 +672,15 @@ func (m model) updateCredPass(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		p := *m.credPending
-		m.credPassInputs[0].SetValue("")
-		m.credPassInputs[1].SetValue("")
+		m.clearCredPass()
 		return m.writeCredential(p, pw), nil
 	}
+	in := m.credPassFocused()
+	if in == nil {
+		return m, nil
+	}
 	var cmd tea.Cmd
-	m.credPassInputs[m.credPassFocus], cmd = m.credPassInputs[m.credPassFocus].Update(msg)
+	*in, cmd = in.Update(msg)
 	return m, cmd
 }
 
@@ -542,6 +692,9 @@ func (m model) focusCredPass(i int) model {
 }
 
 func (m model) viewCredPass() string {
+	if m.credPassDone != "" {
+		return m.viewCredPassDone()
+	}
 	var b strings.Builder
 	b.WriteString(focusStyle.Render("Choose this file's credentials passphrase") + "\n\n")
 	if n := m.orphanCredentialRows(); n > 0 {
@@ -563,18 +716,76 @@ func (m model) viewCredPass() string {
 	if d := m.credentialDisclosure(); d != "" {
 		b.WriteString(warnStyle.Render("⚠ "+d) + "\n\n")
 	}
-	labels := [2]string{"New passphrase", "Confirm"}
-	for i, in := range m.credPassInputs {
+	b.WriteString(m.viewCredPassChoice())
+	if m.credPassUseKey {
+		for _, l := range wrapTo("⚠ "+credentials.DedicatedKeySentence, m.width) {
+			b.WriteString(warnStyle.Render(l) + "\n")
+		}
+		if a := m.credPassAbove; a != nil {
+			for _, l := range wrapTo("  offered: SSH key "+a.key.Fingerprint()+" from "+packages.EscapeTerminal(a.from), m.width) {
+				b.WriteString(dimStyle.Render(l) + "\n")
+			}
+		}
 		cursor := "  "
-		if m.credPassFocus == i {
+		if !m.credPassOnChoice {
 			cursor = cursorStyle.Render("▸ ")
 		}
-		b.WriteString(cursor + labels[i] + ": " + in.View() + "\n")
+		b.WriteString(cursor + "SSH public key: " + m.credPassKeyInput.View() + "\n")
+	} else {
+		labels := [2]string{"New passphrase", "Confirm"}
+		for i, in := range m.credPassInputs {
+			cursor := "  "
+			if !m.credPassOnChoice && m.credPassFocus == i {
+				cursor = cursorStyle.Render("▸ ")
+			}
+			b.WriteString(cursor + labels[i] + ": " + in.View() + "\n")
+		}
+	}
+	if m.agent != nil {
+		b.WriteString("\n")
+		for _, l := range wrapTo(agentWaitingLine(m.agent.key), m.width) {
+			b.WriteString(warnStyle.Render(l) + "\n")
+		}
 	}
 	if m.credPassErr != "" {
 		b.WriteString("\n" + m.errLine(m.credPassErr) + "\n")
 	}
-	b.WriteString("\n" + helpLine("tab", "next", "enter", "create + write", "esc", "cancel (nothing written)"))
+	if m.credPassUseKey {
+		b.WriteString("\n" + helpLine("←/→", "choose", "tab", "next", "enter", "check key + write", "esc", "cancel (nothing written)"))
+	} else {
+		b.WriteString("\n" + helpLine("←/→", "choose", "tab", "next", "enter", "create + write", "esc", "cancel (nothing written)"))
+	}
+	return b.String()
+}
+
+// viewCredPassChoice is the modal's choice row: a typed passphrase, or an
+// SSH unlock key.
+func (m model) viewCredPassChoice() string {
+	opt := func(on bool, s string) string {
+		if on {
+			return focusStyle.Render("[" + s + "]")
+		}
+		return dimStyle.Render(" " + s + " ")
+	}
+	line := "Unlock with: " + opt(!m.credPassUseKey, "a passphrase") + " " + opt(m.credPassUseKey, "an SSH key")
+	return cursorLine(m.credPassOnChoice, line) + "\n\n"
+}
+
+// viewCredPassDone is what the modal shows after a write that locked the
+// file to a key: the one thing to do next.
+func (m model) viewCredPassDone() string {
+	var b strings.Builder
+	b.WriteString(focusStyle.Render("Credential set") + "\n\n")
+	if m.status != "" {
+		for _, l := range wrapTo(packages.EscapeTerminal(m.status), m.width) {
+			b.WriteString(l + "\n")
+		}
+		b.WriteString("\n")
+	}
+	for _, l := range wrapTo(m.credPassDone, m.width) {
+		b.WriteString(warnStyle.Render(l) + "\n")
+	}
+	b.WriteString("\n" + helpLine("enter", "back to the list"))
 	return b.String()
 }
 
@@ -660,6 +871,7 @@ func (m model) writeRekey(current, newPw string) model {
 	// The passphrases leave the inputs with the attempt: success or
 	// refusal, they are not held in a field the view can render.
 	m.clearCredRekeyInputs()
+	hadKey := m.credUnlock.HasKey
 	res, err := m.creds.Rekey(current, newPw, m.credentialBase())
 	if err != nil {
 		// The retry starts over — with the inputs cleared, focus anywhere
@@ -680,10 +892,16 @@ func (m model) writeRekey(current, newPw string) model {
 		// drift.
 		m.savedSig = m.sig()
 	}
+	// A typed new passphrase removed the SSH unlock key in the same write;
+	// the standing row says so.
+	m.probeCredentialIdentity()
 	m.credRekeyErr = ""
 	m.errMsg = ""
 	m.mode = modeList
 	m.status = "passphrase rotated in " + packages.DisplayPath(m.filePath) + "; the old one no longer works"
+	if hadKey {
+		m.status += ", and byre no longer asks your SSH agent for it (the SSH unlock key is removed)"
+	}
 	return m
 }
 
@@ -697,6 +915,14 @@ func (m model) viewCredRekey() string {
 		"and setting its value again.\n\n")
 	if d := m.credentialDisclosure(); d != "" {
 		b.WriteString(warnStyle.Render("⚠ "+d) + "\n\n")
+	}
+	if m.credUnlock.HasKey {
+		// The current passphrase here is the one the key produces, which
+		// the editor never shows; the command that prints it is the way.
+		for _, l := range wrapTo("This file unlocks with SSH key "+m.credUnlock.Key.Fingerprint()+": its current passphrase is what `"+m.showCommand()+"` prints. A typed new passphrase removes the SSH unlock key.", m.width) {
+			b.WriteString(l + "\n")
+		}
+		b.WriteString("\n")
 	}
 	labels := [3]string{"Current passphrase", "New passphrase", "Confirm"}
 	for i, in := range m.credRekeyInputs {

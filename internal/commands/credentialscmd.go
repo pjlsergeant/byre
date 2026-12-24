@@ -260,19 +260,35 @@ func (a *credentialAdmin) Set(w configui.CredentialWrite) (configui.CredentialRe
 	// the two answers disagree, the write is refused: each direction leaves the
 	// user believing something false about which passphrase opens this value.
 	block, newIdentity := f.block, []byte(nil)
+	var note unlockNoteEdit
+	chosen := w.Passphrase != "" || w.UnlockKey != nil
 	switch {
-	case !f.hasBlock && w.Passphrase == "":
+	case w.Passphrase != "" && w.UnlockKey != nil:
+		return configui.CredentialResult{}, errors.New("a first credential is locked by a passphrase OR an SSH unlock key, and this write carried both — nothing was written")
+	case !f.hasBlock && !chosen:
 		// Accept said the file had an identity, so no passphrase was collected;
 		// the block is gone now. Named as itself, not as the empty-passphrase
 		// refusal — nobody chose an empty passphrase here, and being told one
 		// is worthless explains nothing about what happened.
 		return configui.CredentialResult{}, fmt.Errorf("%s (%s) had a credentials identity when this value was accepted and has none now — nothing was written; close the form, re-open the row, and enter the value again", a.t.label, a.t.path)
-	case f.hasBlock && w.Passphrase != "":
+	case f.hasBlock && chosen:
 		// The other direction: a passphrase was chosen for an identity this
 		// write would have minted, and the file has one already. Encrypting to
 		// it would succeed and leave the user holding a passphrase that opens
 		// nothing — the value would answer to the file's own.
 		return configui.CredentialResult{}, fmt.Errorf("%s (%s) gained a credentials identity while the form was open — the passphrase you chose was not used and nothing was written; close the form, re-open the row, and enter the value again (no new passphrase will be asked)", a.t.label, a.t.path)
+	case w.UnlockKey != nil:
+		c, ok := w.UnlockKey.(*checkedUnlockKey)
+		if !ok || c == nil {
+			return configui.CredentialResult{}, errors.New("the SSH unlock key was not checked by this editor's credential path — nothing was written")
+		}
+		wrapped, recipient, err := c.mint()
+		if err != nil {
+			return configui.CredentialResult{}, err
+		}
+		newIdentity = wrapped
+		block = config.CredentialsBlock{Identity: wrapped, Recipient: recipient}
+		note = unlockNoteEdit{op: unlockNoteSet, key: c.key}
 	case !f.hasBlock:
 		wrapped, recipient, err := credentials.NewIdentity(w.Passphrase)
 		if err != nil {
@@ -282,7 +298,7 @@ func (a *credentialAdmin) Set(w configui.CredentialWrite) (configui.CredentialRe
 		block = config.CredentialsBlock{Identity: wrapped, Recipient: recipient}
 	}
 	row, after, err := writeCredentialRow(a.s, a.t, f, w.Key, w.Kind, w.Value, block, newIdentity,
-		credRowRemovals{env: w.RemoveEnv, envFromHost: w.RemoveEnvFromHost}, unlockNoteEdit{})
+		credRowRemovals{env: w.RemoveEnv, envFromHost: w.RemoveEnvFromHost}, note)
 	if err != nil {
 		return configui.CredentialResult{}, editorDrift(err)
 	}

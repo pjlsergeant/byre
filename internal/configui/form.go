@@ -228,9 +228,10 @@ const (
 	modeVolumes
 	modeText
 	modeSkills
-	modeCredPass  // the per-file passphrase modal, before a file's first credential
-	modeCredRekey // the passphrase-rotation modal, over a file that already has an identity
-	modeCredText  // explicit, visible, in-memory credential draft editor
+	modeCredPass   // the per-file passphrase modal, before a file's first credential
+	modeCredRekey  // the passphrase-rotation modal, over a file that already has an identity
+	modeCredText   // explicit, visible, in-memory credential draft editor
+	modeCredUnlock // the unlock page: the SSH unlock key, and the way to the rekey modal
 )
 
 type kvItem struct{ Key, Value string }
@@ -457,6 +458,28 @@ type model struct {
 	// surface both read it.
 	credHasIdentity bool
 	credProbeErr    string
+	// credUnlock is the same probe's read of how the file unlocks: the
+	// Env list's standing row and the unlock page show it.
+	credUnlock UnlockState
+
+	// The first-credential modal's other choice: an SSH unlock key instead
+	// of a typed passphrase. credPassOnChoice is focus on the choice row
+	// itself; credPassAbove is the key a file above this one offers.
+	credPassUseKey   bool
+	credPassOnChoice bool
+	credPassKeyInput textinput.Model
+	credPassAbove    *offeredUnlockKey
+	// credPassDone is the line the modal shows after a write that locked
+	// the file to a key, until a key dismisses it.
+	credPassDone string
+
+	// modeCredUnlock (the unlock page behind the Env list's standing row)
+	unlock unlockPage
+	// agent is the SSH agent request in flight, nil when none is: the one
+	// thing a page waits on. Its result arrives as a message carrying its
+	// generation, and any other generation is a late answer to discard.
+	agent    *agentWait
+	agentGen int
 
 	width       int
 	height      int
@@ -782,6 +805,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case credentialRevealMsg, credentialHiddenMsg, credentialClosedMsg:
 		return m.credentialTextTransitionMsg(msg)
+	case agentDoneMsg:
+		return m.onAgentDone(msg), nil
+	case agentProbeMsg:
+		return m.onAgentProbe(msg), nil
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
@@ -826,6 +853,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateCredRekey(msg)
 		case modeCredText:
 			return m.updateCredText(msg)
+		case modeCredUnlock:
+			return m.updateCredUnlock(msg)
 		default:
 			return m.updateForm(msg)
 		}
@@ -844,7 +873,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case m.mode == modeItem && len(m.inputs) > 0 && m.itemFocus < len(m.inputs):
 		m.inputs[m.itemFocus], cmd = m.inputs[m.itemFocus].Update(msg)
 	case m.mode == modeCredPass:
-		m.credPassInputs[m.credPassFocus], cmd = m.credPassInputs[m.credPassFocus].Update(msg)
+		if in := m.credPassFocused(); in != nil {
+			*in, cmd = in.Update(msg)
+		}
+	case m.mode == modeCredUnlock:
+		if in := m.unlockFocused(); in != nil {
+			*in, cmd = in.Update(msg)
+		}
 	case m.mode == modeCredRekey:
 		m.credRekeyInputs[m.credRekeyFocus], cmd = m.credRekeyInputs[m.credRekeyFocus].Update(msg)
 	case m.mode == modeForm:
@@ -1098,6 +1133,8 @@ func (m model) View() string {
 		v = m.viewCredRekey()
 	case modeCredText:
 		v = m.viewCredText()
+	case modeCredUnlock:
+		v = m.viewCredUnlock()
 	default:
 		v = m.viewForm()
 	}

@@ -62,6 +62,14 @@ func SaveUnlockPassphraseInstruction(show string) string {
 	return fmt.Sprintf("run `%s` once and save its output in a password manager: without it there is no way in where there is no SSH agent, and if the key is ever lost the values are lost with it (pasting the SSH key at a prompt does nothing).", show)
 }
 
+// UnlockKeyReplacedWarning is what follows a write that replaced one SSH
+// unlock key with another: the identity is unchanged, so a leaked copy of
+// the file still opens with the old key's passphrase. old is the replaced
+// key's fingerprint.
+func UnlockKeyReplacedWarning(old string) string {
+	return fmt.Sprintf("this replaced SSH key %s. If that key may have leaked together with a copy of this file, changing the key is not enough: the identity is unchanged, so the old copy still opens with the old passphrase and decrypts values added later. Change the credentials at their issuer, remove the rows and the [credentials] block, and set them again.", old)
+}
+
 // UnlockKey is one Ed25519 public key named as a file's SSH unlock key.
 type UnlockKey struct {
 	pub ssh.PublicKey

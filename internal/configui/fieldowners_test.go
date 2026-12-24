@@ -301,3 +301,45 @@ func TestProjectEditorFocusOrder(t *testing.T) {
 		t.Errorf("the engine-backed row must append, not insert: %v", got)
 	}
 }
+
+// credentialsBlockOwners is the guard's arm for the [credentials] table,
+// which is deliberately not part of config.Config (a file-local table that
+// reached the merged Config could be merged) and so is invisible to the
+// walk above. Each key the table may carry names the surface that shows it;
+// TestEveryCredentialsBlockKeyHasAReachableRow holds the list to
+// config.CredentialsBlockKeys and proves the surface is really there.
+var credentialsBlockOwners = map[string]string{
+	"identity":            "the Env list's unlock row: minted by a file's first credential (the passphrase modal), re-wrapped from the unlock page",
+	"recipient":           "the Env list's unlock row: written with identity, and every credential row encrypts to it",
+	config.UnlockKeyField: "the Env list's unlock row, which names the key, and the unlock page behind it, which sets and removes it",
+}
+
+func TestEveryCredentialsBlockKeyHasAReachableRow(t *testing.T) {
+	for _, k := range config.CredentialsBlockKeys {
+		if credentialsBlockOwners[k] == "" {
+			t.Errorf("[credentials] key %q has no editor surface.\n"+
+				"  Show it on the Env list's unlock row or the unlock page behind it, then name it in credentialsBlockOwners.", k)
+		}
+	}
+	if !reachableFields(t)[fEnv] {
+		t.Fatal("the Env screen, where the unlock row lives, is in no editor's focus order")
+	}
+	// The row is the surface: in every editor, a block naming a key shows
+	// it at the top of the Env list, and enter reaches the page that edits
+	// it. A key that lost its row fails here, not in a review.
+	key := testUnlockKey(t, 1)
+	for _, target := range []Target{TargetProject, TargetLayer, TargetGlobal} {
+		admin := unlockAdmin(t, "pw")
+		admin.u.key = &key
+		m := unlockModel(t, admin)
+		m.target = target
+		rows := m.fieldRows(fEnv)
+		if len(rows) == 0 || rows[0].kind != rowUnlock || !strings.Contains(rows[0].text, key.Fingerprint()) {
+			t.Errorf("target %v: the Env list does not lead with the unlock row naming the key: %+v", target, rows)
+			continue
+		}
+		if got := openUnlockPage(t, m); got.mode != modeCredUnlock {
+			t.Errorf("target %v: enter on the unlock row did not open the unlock page", target)
+		}
+	}
+}
