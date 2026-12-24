@@ -881,8 +881,24 @@ func CredentialsRekey(s Streams, projectDir string, global bool, layer string) e
 	if t.disclosure != "" {
 		fmt.Fprintf(s.Err, "byre: %s\n", t.disclosure)
 	}
-	old, ok := rekeyPassphraseFromAgent(s, t, f)
-	if !ok {
+	var old string
+	if f.block.HasUnlockKey {
+		say := func(format string, args ...any) { dataf(s.Err, "byre: "+format+"\n", args...) }
+		sess, err := openAgentSession()
+		if err != nil {
+			say("%v — asking for the current passphrase instead.", err)
+		} else {
+			c, err := rekeyCurrentFromAgent(sess, t, f, say)
+			sess.close()
+			if err != nil {
+				return err
+			}
+			if c != nil {
+				old = c.passphrase
+			}
+		}
+	}
+	if old == "" {
 		var err error
 		if old, err = readPassphrase(s.Err, "current passphrase for "+t.label+": "); err != nil {
 			return err
@@ -905,40 +921,37 @@ func CredentialsRekey(s Streams, projectDir string, global bool, layer string) e
 	return nil
 }
 
-// rekeyPassphraseFromAgent is rekey's current passphrase from the key the
-// file names, when the agent holds it and its passphrase opens the file.
-// Anything else -- no note, no agent, a refusal, a stale note -- is one line
-// and the prompt; a corrupt identity surfaces at the write, as it does for a
-// typed passphrase.
-func rekeyPassphraseFromAgent(s Streams, t credTarget, f credFile) (string, bool) {
-	if !f.block.HasUnlockKey {
-		return "", false
-	}
+// rekeyCurrentFromAgent is rekey's current passphrase from the key the
+// file names: the agent's signature, checked to open the file. nil with no
+// error means the agent cannot give one -- the key is not held, the agent
+// refused, the note is stale -- and say has said why; the caller asks for
+// the passphrase typed instead. An error ends the rekey, writing nothing: a
+// timeout (an approval prompt may still be showing, and its answer must
+// not be taken later by a flow that moved on) or a damaged identity.
+func rekeyCurrentFromAgent(sess *agentSession, t credTarget, f credFile, say func(format string, args ...any)) (*checkedUnlockKey, error) {
 	key := f.block.UnlockKey
-	sess, err := openAgentSession()
-	if err != nil {
-		dataf(s.Err, "byre: %v — asking for the current passphrase instead.\n", err)
-		return "", false
-	}
-	defer sess.close()
 	comment, ok := sess.holds(key)
 	if !ok {
-		dataf(s.Err, "byre: SSH unlock key %s (named by this file) is not in your agent — asking for the current passphrase instead.\n", key.Fingerprint())
-		return "", false
+		say("SSH unlock key %s (named by this file) is not in your agent — asking for the current passphrase instead.", key.Fingerprint())
+		return nil, nil
 	}
-	dataf(s.Err, "byre: asking your SSH agent for the current passphrase (key %s; Ctrl-C stops).\n", escaped(keyWords(key, comment)))
+	say("asking your SSH agent for the current passphrase (key %s; Ctrl-C stops).", escaped(keyWords(key, comment)))
 	pw, out, err := sess.passphrase(key, time.Now().Add(agentSignBound))
-	if err != nil {
-		dataf(s.Err, "byre: %v — asking for the current passphrase instead.\n", agentFailure(key, out, err))
-		return "", false
+	switch {
+	case out == agentTimedOut:
+		return nil, agentVerbFailure(key, out, err)
+	case err != nil:
+		say("%v — asking for the current passphrase instead.", agentFailure(key, out, err))
+		return nil, nil
 	}
 	if _, err := credentials.UnwrapIdentity(f.block.Identity, pw); err != nil {
 		if errors.Is(err, credentials.ErrBadPassphrase) {
-			dataf(s.Err, "byre: the passphrase SSH key %s produces does not open this file — asking for the current passphrase instead.\n", key.Fingerprint())
+			say("the passphrase SSH key %s produces does not open this file — asking for the current passphrase instead.", key.Fingerprint())
+			return nil, nil
 		}
-		return "", false
+		return nil, fmt.Errorf("%s (%s): %w — nothing was written", t.label, t.path, err)
 	}
-	return pw, true
+	return &checkedUnlockKey{key: key, comment: comment, passphrase: pw}, nil
 }
 
 // writeCredentialRekey is the encrypt-and-CAS half of `rekey`, and the ONE

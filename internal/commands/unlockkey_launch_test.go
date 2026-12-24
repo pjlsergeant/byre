@@ -357,10 +357,11 @@ func TestDevelopCorruptIdentityStopsInAgentModes(t *testing.T) {
 		g.Block.Identity = []byte("age-encryption.org/v1\n-> X25519 garbage\n")
 		rv := credResolved(g)
 		agentSeam(t, newTestAgent(t, "", priv))
+		noPrompt(t) // the stop comes from the agent's passphrase, before any prompt
 		var errBuf bytes.Buffer
 		err := develop(launchFake(p), ttyStreams(&errBuf), p, rv, false, mode)
-		if err == nil || !strings.Contains(err.Error(), "nothing was launched") || errors.Is(err, credentials.ErrBadPassphrase) {
-			t.Fatalf("%s: want the corrupt-identity stop, got %v", mode, err)
+		if err == nil || !strings.Contains(err.Error(), corruptIdentityFragment) || !strings.Contains(err.Error(), credentialAttribution(g)) || errors.Is(err, credentials.ErrBadPassphrase) {
+			t.Fatalf("%s: want the corrupt-identity stop naming the file, got %v", mode, err)
 		}
 	}
 }

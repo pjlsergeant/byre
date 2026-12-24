@@ -177,3 +177,40 @@ func (a *credentialAdmin) UnsetUnlockKey(base configui.CredentialBase) (configui
 	}
 	return configui.CredentialResult{File: after}, nil
 }
+
+func (a *credentialAdmin) RekeyCurrent(ctx context.Context, base configui.CredentialBase) (configui.CheckedUnlockKey, []string, error) {
+	f, err := a.editorBase(base)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !f.hasBlock || !f.block.HasUnlockKey {
+		return nil, nil, nil
+	}
+	var notes []string
+	say := func(format string, args ...any) { notes = append(notes, fmt.Sprintf(format, dataArgs(args)...)) }
+	sess, stop, err := agentSessionFor(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, errUnlockCancelled
+		}
+		say("%v — type the current passphrase instead.", err)
+		return nil, notes, nil
+	}
+	defer stop()
+	c, err := rekeyCurrentFromAgent(sess, a.t, f, say)
+	if err := cancelled(ctx, err); err != nil {
+		return nil, nil, err
+	}
+	if c == nil {
+		return nil, notes, nil
+	}
+	return c, notes, nil
+}
+
+func (a *credentialAdmin) RekeyWithKey(current configui.CheckedUnlockKey, newPw string, base configui.CredentialBase) (configui.CredentialResult, error) {
+	c, ok := current.(*checkedUnlockKey)
+	if !ok || c == nil {
+		return configui.CredentialResult{}, errors.New("no current passphrase from this editor's credential path — nothing was written")
+	}
+	return a.Rekey(c.passphrase, newPw, base)
+}

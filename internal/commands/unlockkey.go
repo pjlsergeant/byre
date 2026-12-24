@@ -433,6 +433,11 @@ func planUnlockKeySet(s Streams, sess *agentSession, t credTarget, f credFile, k
 		if comment, ok := sess.holds(old); ok {
 			say("asking your SSH agent for the current passphrase (key %s, named by this file; Ctrl-C stops).", escaped(keyWords(old, comment)))
 			pw, out, err := sess.passphrase(old, time.Now().Add(agentSignBound))
+			if out == agentTimedOut {
+				// An approval prompt may still be showing: the flow ends
+				// here rather than moving on to a prompt of its own.
+				return nil, agentVerbFailure(old, out, err)
+			}
 			if err == nil {
 				id, uerr := credentials.UnwrapIdentity(f.block.Identity, pw)
 				if uerr == nil {

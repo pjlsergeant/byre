@@ -68,8 +68,9 @@ func (m model) unlockRow() (listRow, bool) {
 type agentPurpose int
 
 const (
-	agentForMint agentPurpose = iota // the first-credential modal's key check
-	agentForPage                     // the unlock page's set/replace
+	agentForMint  agentPurpose = iota // the first-credential modal's key check
+	agentForPage                      // the unlock page's set/replace
+	agentForRekey                     // the rekey modal's current passphrase
 )
 
 // agentWait is the request in flight.
@@ -86,6 +87,7 @@ type agentDoneMsg struct {
 	gen     int
 	checked CheckedUnlockKey
 	plan    UnlockKeyPlan
+	notes   []string
 	err     error
 }
 
@@ -112,9 +114,13 @@ func (m model) startAgent(purpose agentPurpose, key credentials.UnlockKey) (mode
 	creds, base := m.creds, m.credentialBase()
 	return m, func() tea.Msg {
 		defer cancel()
-		if purpose == agentForMint {
+		switch purpose {
+		case agentForMint:
 			c, err := creds.CheckUnlockKey(ctx, key)
 			return agentDoneMsg{gen: gen, checked: c, err: err}
+		case agentForRekey:
+			c, notes, err := creds.RekeyCurrent(ctx, base)
+			return agentDoneMsg{gen: gen, checked: c, notes: notes, err: err}
 		}
 		p, err := creds.PlanUnlockKey(ctx, key, base)
 		return agentDoneMsg{gen: gen, plan: p, err: err}
@@ -138,8 +144,11 @@ func (m model) onAgentDone(msg agentDoneMsg) model {
 	}
 	purpose := m.agent.purpose
 	m.agent = nil
-	if purpose == agentForMint {
+	switch purpose {
+	case agentForMint:
 		return m.onMintKeyChecked(msg)
+	case agentForRekey:
+		return m.onRekeyCurrent(msg)
 	}
 	return m.onUnlockPlan(msg)
 }
@@ -349,7 +358,7 @@ func (m model) updateCredUnlock(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m.removeUnlockKey(), nil
 		case unlockRekey:
 			m = m.leaveCredUnlock()
-			return m.openCredRekey(), nil
+			return m.startCredRekey()
 		}
 		return m, nil
 	}

@@ -1204,8 +1204,14 @@ func openRekey(t *testing.T, m model) model {
 		t.Fatalf("mode = %v, want the unlock page", got.mode)
 	}
 	got.unlock.focus = len(got.unlockActions()) - 1
-	next, _ = got.updateCredUnlock(tea.KeyMsg{Type: tea.KeyEnter})
+	next, cmd := got.updateCredUnlock(tea.KeyMsg{Type: tea.KeyEnter})
 	got = next.(model)
+	if cmd != nil {
+		// A key-locked file: the agent is asked for the current passphrase
+		// first, and its answer comes back as a message.
+		next, _ = got.Update(cmd())
+		got = next.(model)
+	}
 	if got.mode != modeCredRekey {
 		t.Fatalf("mode = %v, want the rekey modal", got.mode)
 	}

@@ -104,6 +104,15 @@ type CredentialAdmin interface {
 	// UnsetUnlockKey removes unlock_key, held to base. The passphrase is
 	// unchanged.
 	UnsetUnlockKey(base CredentialBase) (CredentialResult, error)
+	// RekeyCurrent asks the agent for this file's current passphrase, from
+	// the SSH unlock key the file names, checked to open the file. Off the
+	// update loop and cancelled through ctx. nil with no error means the
+	// agent could not give one (the key is not held, it refused, the note
+	// is stale) and the typed field is the way; notes say why. An error --
+	// a timeout, a cancel, a damaged identity -- ends the rekey.
+	RekeyCurrent(ctx context.Context, base CredentialBase) (current CheckedUnlockKey, notes []string, err error)
+	// RekeyWithKey is Rekey with the current passphrase RekeyCurrent found.
+	RekeyWithKey(current CheckedUnlockKey, newPw string, base CredentialBase) (CredentialResult, error)
 }
 
 // UnlockState is how one file unlocks, as the file says it.
@@ -805,24 +814,81 @@ func (m model) openCredRekey() model {
 	m.credRekeyInputs[0].Focus()
 	m.credRekeyFocus = 0
 	m.credRekeyErr = ""
+	m.credRekeyCurrent, m.credRekeyNotes = nil, nil
 	m.mode = modeCredRekey
 	m.status = ""
 	m.errMsg = ""
 	return m
 }
 
+// startCredRekey opens the modal and, on a file that names an SSH unlock
+// key, asks the agent for the current passphrase first, as `credentials
+// rekey` does: the user of a key-locked file does not know a passphrase to
+// type. Off the update loop, with esc as its cancel; the typed field is
+// the fallback when the agent cannot give one.
+func (m model) startCredRekey() (tea.Model, tea.Cmd) {
+	m = m.openCredRekey()
+	if m.creds == nil || !m.credUnlock.HasKey {
+		return m, nil
+	}
+	m.credRekeyInputs[0].Blur()
+	return m.startAgent(agentForRekey, m.credUnlock.Key)
+}
+
+// onRekeyCurrent is the agent's answer to the rekey modal: a current
+// passphrase that opens the file, the reasons it has none (the typed field
+// then), or an error that ends the rekey with nothing written.
+func (m model) onRekeyCurrent(msg agentDoneMsg) model {
+	if msg.err != nil {
+		m.clearCredRekeyInputs()
+		m.mode = modeList
+		m.status = msg.err.Error()
+		return m
+	}
+	m.credRekeyNotes = msg.notes
+	if msg.checked != nil {
+		m.credRekeyCurrent = msg.checked
+		return m.focusCredRekey(1)
+	}
+	return m.focusCredRekey(0)
+}
+
+// credRekeyFirst is the first field the user fills: the new passphrase
+// when the agent supplied the current one.
+func (m model) credRekeyFirst() int {
+	if m.credRekeyCurrent != nil {
+		return 1
+	}
+	return 0
+}
+
 func (m model) updateCredRekey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.agent != nil {
+		// The one thing a wait answers to is its cancel, and a cancel ends
+		// the rekey: nothing written, and no answer taken later.
+		switch msg.String() {
+		case "esc", "ctrl+q", "ctrl+c":
+			m.cancelAgent()
+			m.clearCredRekeyInputs()
+			m.mode = modeList
+			m.status = UnlockCancelledNote + " — the passphrase is unchanged"
+		}
+		return m, nil
+	}
+	first := m.credRekeyFirst()
+	n := 3 - first
 	switch msg.String() {
 	case "esc", "ctrl+q", "ctrl+c":
 		// Back to the list with nothing written and no passphrase retained.
 		m.clearCredRekeyInputs()
+		m.credRekeyCurrent = nil
 		m.mode = modeList
 		m.status = "nothing was written — the passphrase is unchanged"
 		return m, nil
 	case "tab", "down":
-		return m.focusCredRekey((m.credRekeyFocus + 1) % 3), nil
+		return m.focusCredRekey(first + (m.credRekeyFocus-first+1)%n), nil
 	case "shift+tab", "up":
-		return m.focusCredRekey((m.credRekeyFocus + 2) % 3), nil
+		return m.focusCredRekey(first + (m.credRekeyFocus-first+n-1)%n), nil
 	case "ctrl+s":
 		// ^s saves everywhere else in this editor; here it would write the
 		// file underneath an open decision. Say that instead of swallowing
@@ -872,14 +938,21 @@ func (m model) writeRekey(current, newPw string) model {
 	// refusal, they are not held in a field the view can render.
 	m.clearCredRekeyInputs()
 	hadKey := m.credUnlock.HasKey
-	res, err := m.creds.Rekey(current, newPw, m.credentialBase())
+	var res CredentialResult
+	var err error
+	if m.credRekeyCurrent != nil {
+		res, err = m.creds.RekeyWithKey(m.credRekeyCurrent, newPw, m.credentialBase())
+	} else {
+		res, err = m.creds.Rekey(current, newPw, m.credentialBase())
+	}
 	if err != nil {
 		// The retry starts over — with the inputs cleared, focus anywhere
 		// but the first field would have the user typing a fresh current
 		// passphrase into Confirm.
 		m.credRekeyErr = err.Error()
-		return m.focusCredRekey(0)
+		return m.focusCredRekey(m.credRekeyFirst())
 	}
+	m.credRekeyCurrent, m.credRekeyNotes = nil, nil
 	clean := !m.dirty()
 	// The file just changed, by this editor's own hand: re-baseline, or
 	// the next ^s sees this write as another session's drift. The bytes
@@ -917,20 +990,51 @@ func (m model) viewCredRekey() string {
 		b.WriteString(warnStyle.Render("⚠ "+d) + "\n\n")
 	}
 	if m.credUnlock.HasKey {
-		// The current passphrase here is the one the key produces, which
-		// the editor never shows; the command that prints it is the way.
-		for _, l := range wrapTo("This file unlocks with SSH key "+m.credUnlock.Key.Fingerprint()+": its current passphrase is what `"+m.showCommand()+"` prints. A typed new passphrase removes the SSH unlock key.", m.width) {
+		for _, l := range wrapTo("This file unlocks with SSH key "+m.credUnlock.Key.Fingerprint()+": byre asks your SSH agent for its current passphrase. A typed new passphrase removes the SSH unlock key.", m.width) {
 			b.WriteString(l + "\n")
+		}
+		for _, n := range m.credRekeyNotes {
+			for _, l := range wrapTo(packages.EscapeTerminal(n), m.width) {
+				b.WriteString(l + "\n")
+			}
+		}
+		if m.agent == nil && m.credRekeyCurrent == nil {
+			// The agent gave nothing; the passphrase it would have
+			// produced is what the show command prints.
+			for _, l := range wrapTo("Type the current passphrase: `"+m.showCommand()+"` prints it.", m.width) {
+				b.WriteString(l + "\n")
+			}
 		}
 		b.WriteString("\n")
 	}
 	labels := [3]string{"Current passphrase", "New passphrase", "Confirm"}
 	for i, in := range m.credRekeyInputs {
 		cursor := "  "
-		if m.credRekeyFocus == i {
+		if m.agent == nil && m.credRekeyFocus == i {
 			cursor = cursorStyle.Render("▸ ")
 		}
-		b.WriteString(cursor + labels[i] + ": " + in.View() + "\n")
+		field := in.View()
+		if i == 0 {
+			switch {
+			case m.agent != nil:
+				field = dimStyle.Render("asking your SSH agent…")
+			case m.credRekeyCurrent != nil:
+				field = "from SSH key " + keyNamed(m.credRekeyCurrent)
+			}
+		}
+		for j, l := range wrapTo(labels[i]+": "+field, m.width-2) {
+			if j == 0 {
+				b.WriteString(cursor + l + "\n")
+			} else {
+				b.WriteString("    " + l + "\n")
+			}
+		}
+	}
+	if m.agent != nil {
+		b.WriteString("\n")
+		for _, l := range wrapTo(agentWaitingLine(m.agent.key), m.width) {
+			b.WriteString(warnStyle.Render(l) + "\n")
+		}
 	}
 	if m.credRekeyErr != "" {
 		b.WriteString("\n" + m.errLine(m.credRekeyErr) + "\n")

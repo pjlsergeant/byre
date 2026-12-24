@@ -452,6 +452,11 @@ type model struct {
 	credRekeyInputs [3]textinput.Model
 	credRekeyFocus  int
 	credRekeyErr    string
+	// credRekeyCurrent is the current passphrase the SSH agent supplied for
+	// a key-locked file (unreadable here), nil when it is to be typed;
+	// credRekeyNotes say why the agent gave none.
+	credRekeyCurrent CheckedUnlockKey
+	credRekeyNotes   []string
 	// credHasIdentity/credProbeErr are probeCredentialIdentity's answer for
 	// the Env screen: whether this file's [credentials] block exists, or why
 	// byre could not tell. The item-editor notes and the list's rekey

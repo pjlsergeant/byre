@@ -30,8 +30,11 @@ type fakeUnlock struct {
 	agentErr error
 	// wait, when set, is what a check or plan does before answering: a
 	// test parks the agent here to press esc while it is "asking".
-	wait     func(ctx context.Context)
-	setErr   error // SetUnlockKey's refusal
+	wait   func(ctx context.Context)
+	setErr error // SetUnlockKey's refusal
+	// rekeyErr is RekeyCurrent's ending error (a timeout, a damaged
+	// identity).
+	rekeyErr error
 	checks   int
 	plans    int
 	sets     int
@@ -149,6 +152,38 @@ func (f *fakeCredAdmin) SetUnlockKey(plan UnlockKeyPlan, current string, base Cr
 	}
 	f.u.sets++
 	return CredentialResult{File: after}, nil
+}
+
+func (f *fakeCredAdmin) RekeyCurrent(ctx context.Context, base CredentialBase) (CheckedUnlockKey, []string, error) {
+	if f.u.key == nil {
+		return nil, nil, nil
+	}
+	f.u.checks++
+	if f.u.wait != nil {
+		f.u.wait(ctx)
+	}
+	if ctx.Err() != nil {
+		return nil, nil, errors.New(UnlockCancelledNote)
+	}
+	if f.u.rekeyErr != nil {
+		return nil, nil, f.u.rekeyErr
+	}
+	if f.u.agentErr != nil {
+		return nil, []string{f.u.agentErr.Error() + " — type the current passphrase instead."}, nil
+	}
+	pw := derivedFor(*f.u.key)
+	if _, err := credentials.UnwrapIdentity(f.identity, pw); err != nil {
+		return nil, []string{"the passphrase SSH key " + f.u.key.Fingerprint() + " produces does not open this file"}, nil
+	}
+	return &fakeChecked{key: *f.u.key, passphrase: pw}, nil, nil
+}
+
+func (f *fakeCredAdmin) RekeyWithKey(current CheckedUnlockKey, newPw string, base CredentialBase) (CredentialResult, error) {
+	c, ok := current.(*fakeChecked)
+	if !ok {
+		return CredentialResult{}, errors.New("a current passphrase this fake did not supply")
+	}
+	return f.Rekey(c.passphrase, newPw, base)
 }
 
 func (f *fakeCredAdmin) UnsetUnlockKey(base CredentialBase) (CredentialResult, error) {
@@ -563,19 +598,47 @@ func TestUnlockPageSaysWhenNoAgentIsReachable(t *testing.T) {
 	}
 }
 
-// A typed rekey on a file locked to a key says where its current passphrase
-// is, and the write removes the note: the row says passphrase afterwards.
-func TestRekeyOnAKeyLockedFileRemovesTheNote(t *testing.T) {
+// openRekeyWaiting opens the rekey modal from the unlock page on a
+// key-locked file, leaving the agent request in flight.
+func openRekeyWaiting(t *testing.T, m model) (model, tea.Cmd) {
+	t.Helper()
+	page := openUnlockPage(t, m)
+	page.unlock.focus = len(page.unlockActions()) - 1
+	got, cmd := press(t, page, keyEnter)
+	if got.mode != modeCredRekey || got.agent == nil || cmd == nil {
+		t.Fatalf("mode=%v agent=%v, want the rekey modal asking the agent", got.mode, got.agent)
+	}
+	if v := got.viewCredRekey(); !shows(v, "waiting for your SSH agent to approve") {
+		t.Fatalf("the modal does not say it is waiting:\n%s", v)
+	}
+	return got, cmd
+}
+
+// On a file locked to a key the rekey modal asks the agent for the current
+// passphrase, as `credentials rekey` does; the user types only the new
+// one, and the write removes the note.
+func TestRekeyOnAKeyLockedFileTakesTheCurrentPassphraseFromTheAgent(t *testing.T) {
 	key := testUnlockKey(t, 1)
 	admin := unlockAdmin(t, derivedFor(key))
 	admin.u.key = &key
-	m := openRekey(t, unlockModel(t, admin))
-	if v := m.viewCredRekey(); !shows(v, "unlock-key show") || !shows(v, "removes the SSH unlock key") {
-		t.Fatalf("the rekey modal does not say where the current passphrase is:\n%s", v)
+	waiting, cmd := openRekeyWaiting(t, unlockModel(t, admin))
+	m := deliver(t, waiting, cmd)
+	if m.credRekeyCurrent == nil || m.credRekeyFocus != 1 {
+		t.Fatalf("current=%v focus=%d, want the agent's passphrase and focus on the new one", m.credRekeyCurrent, m.credRekeyFocus)
 	}
-	done := typeCredRekey(t, m, derivedFor(key), "typed", "typed")
-	if done.mode != modeList {
-		t.Fatalf("rekey refused: %q", done.credRekeyErr)
+	v := m.viewCredRekey()
+	if !shows(v, "Current passphrase: from SSH key "+key.Fingerprint()) || shows(v, derivedFor(key)) {
+		t.Fatalf("the modal does not name where the current passphrase came from, or shows it:\n%s", v)
+	}
+	m.credRekeyInputs[1].SetValue("typed")
+	m.credRekeyInputs[2].SetValue("typed")
+	m.credRekeyFocus = 2
+	done, _ := press(t, m, keyEnter)
+	if done.mode != modeList || admin.rekeys != 1 {
+		t.Fatalf("mode=%v rekeys=%d err=%q", done.mode, admin.rekeys, done.credRekeyErr)
+	}
+	if _, err := credentials.UnwrapIdentity(admin.identity, "typed"); err != nil {
+		t.Fatalf("the identity is not under the new passphrase: %v", err)
 	}
 	if r := done.fieldRows(fEnv)[0]; r.text != UnlockRowPassphrase {
 		t.Fatalf("row after a typed rekey = %q", r.text)
@@ -583,6 +646,61 @@ func TestRekeyOnAKeyLockedFileRemovesTheNote(t *testing.T) {
 	if !strings.Contains(done.status, "SSH unlock key is removed") {
 		t.Fatalf("status = %q, want the removal said", done.status)
 	}
+}
+
+// When the agent cannot give the passphrase -- not held, refused, a stale
+// note -- the typed field is the way, with the reason and the command that
+// prints the passphrase.
+func TestRekeyOnAKeyLockedFileFallsBackToTheTypedField(t *testing.T) {
+	key := testUnlockKey(t, 1)
+	admin := unlockAdmin(t, derivedFor(key))
+	admin.u.key = &key
+	admin.u.agentErr = errors.New("SSH unlock key " + key.Fingerprint() + " (named by this file) is not in your agent")
+	waiting, cmd := openRekeyWaiting(t, unlockModel(t, admin))
+	m := deliver(t, waiting, cmd)
+	if m.credRekeyCurrent != nil || m.credRekeyFocus != 0 {
+		t.Fatalf("current=%v focus=%d, want the typed field", m.credRekeyCurrent, m.credRekeyFocus)
+	}
+	if v := m.viewCredRekey(); !shows(v, "is not in your agent") || !shows(v, "`byre credentials unlock-key show` prints it") {
+		t.Fatalf("the fallback does not say why, or where the passphrase is:\n%s", v)
+	}
+	done := typeCredRekey(t, m, derivedFor(key), "typed", "typed")
+	if done.mode != modeList || admin.rekeys != 1 {
+		t.Fatalf("the typed fallback did not rekey: %q", done.credRekeyErr)
+	}
+}
+
+// A timeout (or a damaged identity) ends the rekey with nothing written;
+// so does esc during the wait, and a late answer is discarded.
+func TestRekeyAgentWaitEndsWithoutWriting(t *testing.T) {
+	key := testUnlockKey(t, 1)
+
+	t.Run("timeout", func(t *testing.T) {
+		admin := unlockAdmin(t, derivedFor(key))
+		admin.u.key = &key
+		admin.u.rekeyErr = errors.New("the SSH agent did not answer for key " + key.Fingerprint() + " within 1m0s — nothing was written")
+		waiting, cmd := openRekeyWaiting(t, unlockModel(t, admin))
+		before := onDisk(t, admin)
+		got := deliver(t, waiting, cmd)
+		if got.mode != modeList || !strings.Contains(got.status, "did not answer") || admin.rekeys != 0 || !bytes.Equal(before, onDisk(t, admin)) {
+			t.Fatalf("mode=%v status=%q rekeys=%d, want the rekey ended with nothing written", got.mode, got.status, admin.rekeys)
+		}
+	})
+
+	t.Run("esc", func(t *testing.T) {
+		admin := unlockAdmin(t, derivedFor(key))
+		admin.u.key = &key
+		waiting, cmd := openRekeyWaiting(t, unlockModel(t, admin))
+		answer := cmd() // the agent answered with a usable passphrase...
+		cancelled, _ := press(t, waiting, keyEsc)
+		if cancelled.mode != modeList || !strings.Contains(cancelled.status, UnlockCancelledNote) {
+			t.Fatalf("esc during the wait: mode=%v status=%q", cancelled.mode, cancelled.status)
+		}
+		next, _ := cancelled.Update(answer) // ...too late
+		if got := next.(model); got.credRekeyCurrent != nil || got.mode != modeList || admin.rekeys != 0 {
+			t.Fatal("a late answer was taken after esc")
+		}
+	})
 }
 
 // ---- the first-credential choice -------------------------------------------------
