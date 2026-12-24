@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
+	"net"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 
 	"github.com/pjlsergeant/byre/internal/config"
+	"github.com/pjlsergeant/byre/internal/credentials"
 	"github.com/pjlsergeant/byre/internal/hostopen"
 	"github.com/pjlsergeant/byre/internal/tomldoc"
 )
@@ -266,5 +268,46 @@ func TestFirstCredentialLockedToAKeyDisclosesTheWholeFile(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// deadlineDeaf is a connection that ignores deadlines, so a signature can
+// arrive after the pass's budget is spent rather than timing out.
+type deadlineDeaf struct{ net.Conn }
+
+func (deadlineDeaf) SetDeadline(time.Time) error { return nil }
+
+// A signature that arrives after the budget is spent: the budget is checked
+// before each file's key derivation, so none of the files naming the key is
+// tried by the agent pass, and the prompt takes them all.
+func TestDevelopAgentPassChecksTheBudgetBeforeEachFile(t *testing.T) {
+	shortAgentBounds(t) // budget 300ms
+	p, _ := testPaths(t)
+	priv, key := unlockTestKey(t, 1)
+	rv := credResolved(
+		keyGroup(t, "default", priv, key, map[string]string{"A": "1"}),
+		keyGroup(t, "layer:acme", priv, key, map[string]string{"B": "2"}),
+		keyGroup(t, "project", priv, key, map[string]string{"C": "3"}),
+	)
+	ag := newTestAgent(t, "", priv)
+	ag.signFn = func(k ssh.PublicKey, data []byte) (*ssh.Signature, error) {
+		time.Sleep(350 * time.Millisecond)
+		return ag.Agent.Sign(k, data)
+	}
+	agentSeam(t, ag)
+	agentDial = func(socket string, deadline time.Time) (credentials.AgentConn, error) {
+		c, srv := net.Pipe()
+		go func() { _ = agent.ServeAgent(ag, srv); srv.Close() }()
+		t.Cleanup(func() { c.Close(); srv.Close() })
+		return credentials.NewAgentConn(deadlineDeaf{c}), nil
+	}
+	calls, _ := passphraseSeam(t, derivedFor(t, priv, key))
+	var errBuf bytes.Buffer
+	if err := develop(launchFake(p), ttyStreams(&errBuf), p, rv, false, CredentialAsk); err != nil {
+		t.Fatalf("%v\n%s", err, errBuf.String())
+	}
+	out := errBuf.String()
+	if !strings.Contains(out, "pass ran out of time") || strings.Contains(out, "unlocked by SSH key") || *calls != 1 {
+		t.Fatalf("a spent budget must stop the pass before any file is tried (prompts %d):\n%s", *calls, out)
 	}
 }

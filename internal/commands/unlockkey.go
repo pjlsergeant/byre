@@ -910,14 +910,17 @@ func unlockByAgent(s Streams, groups []config.CredentialFile, open unlockedFiles
 			dataf(s.Err, "byre: the SSH agent refused to sign with key %s (%v).\n", n.key.Fingerprint(), err)
 			continue
 		}
-		if !time.Now().Before(end) {
-			// The signature came in, but the budget is spent: trying it
-			// (a key derivation per file) would run the pass past it.
-			dataf(s.Err, "byre: the SSH agent pass ran out of time (%s) — ending it.\n", agentSignBound)
-			return nil
-		}
-		if err := tryPassphrase(pw, naming, open); err != nil {
-			return err
+		// Each file is a key derivation, so the budget is checked before
+		// each one: a spent budget ends the pass rather than running it on
+		// file by file. One derivation in flight can overrun it.
+		for _, g := range naming {
+			if !time.Now().Before(end) {
+				dataf(s.Err, "byre: the SSH agent pass ran out of time (%s) — ending it.\n", agentSignBound)
+				return nil
+			}
+			if err := tryPassphrase(pw, []config.CredentialFile{g}, open); err != nil {
+				return err
+			}
 		}
 		openedAny := false
 		var still []config.CredentialFile
