@@ -82,13 +82,6 @@ type agentDoneMsg struct {
 	err     error
 }
 
-// agentProbeMsg's gen is the page opening it answers; a probe from a page
-// since closed and reopened is dropped, as a stale agentDoneMsg is.
-type agentProbeMsg struct {
-	gen int
-	err error
-}
-
 func agentWaitingLine(fingerprint string) string {
 	return "waiting for your SSH agent to approve (key " + fingerprint + ") — esc cancels; nothing is written until both signatures are in"
 }
@@ -146,18 +139,6 @@ func (m model) onAgentDone(msg agentDoneMsg) model {
 	return m.onUnlockPlan(msg)
 }
 
-func (m model) onAgentProbe(msg agentProbeMsg) model {
-	if m.mode != modeCredUnlock || msg.gen != m.unlock.probeGen {
-		return m
-	}
-	m.unlock.agentKnown = true
-	m.unlock.agentErr = ""
-	if msg.err != nil {
-		m.unlock.agentErr = msg.err.Error()
-	}
-	return m
-}
-
 func (m model) showCommand() string {
 	return config.CredentialRepair(m.credentialFile(), "unlock-key show")
 }
@@ -201,11 +182,6 @@ type unlockPage struct {
 	info     string
 	notes    []string
 	done     []string
-	// agentErr is ProbeAgent's refusal, "" when an agent answered or the
-	// probe has not come back yet (agentKnown).
-	agentErr   string
-	agentKnown bool
-	probeGen   int
 }
 
 func (m model) unlockActions() []unlockAction {
@@ -216,8 +192,8 @@ func (m model) unlockActions() []unlockAction {
 	return append(acts, unlockRekey)
 }
 
-// openCredUnlock opens the page, and asks in the background whether an
-// agent answers -- the page says so when none does.
+// openCredUnlock opens the page. Whether an agent answers is learnt when an
+// action needs one.
 func (m model) openCredUnlock() (tea.Model, tea.Cmd) {
 	m.probeCredentialIdentity()
 	if m.credProbeErr != "" {
@@ -237,13 +213,10 @@ func (m model) openCredUnlock() (tea.Model, tea.Cmd) {
 	cur.Prompt = ""
 	cur.EchoMode = textinput.EchoPassword
 	cur.EchoCharacter = '•'
-	m.agentGen++
-	gen := m.agentGen
-	m.unlock = unlockPage{keyInput: key, curInput: cur, probeGen: gen}
+	m.unlock = unlockPage{keyInput: key, curInput: cur}
 	m.mode = modeCredUnlock
 	m.status, m.errMsg = "", ""
-	creds := m.creds
-	return m, func() tea.Msg { return agentProbeMsg{gen: gen, err: creds.ProbeAgent()} }
+	return m, nil
 }
 
 func (m *model) unlockFocused() *textinput.Model {
@@ -496,8 +469,6 @@ func (m model) viewCredUnlock() string {
 	switch {
 	case m.agent != nil:
 		warn(agentWaitingLine(m.agent.key))
-	case m.unlock.agentKnown && m.unlock.agentErr != "":
-		warn("⚠ " + packages.EscapeTerminal(m.unlock.agentErr) + " — locking to a key needs your SSH agent; removing the key and changing the passphrase still work")
 	}
 	for _, n := range m.unlock.notes {
 		plain(packages.EscapeTerminal(n))

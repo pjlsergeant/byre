@@ -106,8 +106,8 @@ func TestIntegrationTUIEnvUnlockRow(t *testing.T) {
 }
 
 // The page: the dedicated-key sentence and the global disclosure above the
-// paste field, the passphrase never shown, a missing agent said, and remove
-// working without one.
+// paste field, the passphrase never shown, and remove working without an
+// agent.
 func TestIntegrationTUIUnlockPage(t *testing.T) {
 	Require(t)
 	store, env := storeEnv(t)
@@ -118,7 +118,7 @@ func TestIntegrationTUIUnlockPage(t *testing.T) {
 
 	e := s.Keys("Enter")
 	s.WaitForAfter(e, "How this file's credentials unlock")
-	s.WaitFor("no SSH agent reachable")
+	s.WaitFor("unlock-key show")
 	page := unwrapped(s.CaptureNow())
 	for _, want := range []string{
 		"Use an SSH key made only for this",

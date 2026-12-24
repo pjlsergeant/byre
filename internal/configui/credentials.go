@@ -77,10 +77,6 @@ type CredentialAdmin interface {
 	// the nearest file ABOVE this one that names one, and that file's name.
 	// A key named only in this file is never offered.
 	UnlockKeyAbove() (key credentials.UnlockKey, from string, ok bool)
-	// ProbeAgent connects to the SSH agent and lists its keys, within the
-	// connect bound: nil means an agent answered. Called off the update
-	// loop.
-	ProbeAgent() error
 	// CheckUnlockKey asks the agent to sign twice with key and checks the
 	// two match and verify. Called off the update loop; ctx ending closes
 	// the agent connection, so an in-flight request returns at once and

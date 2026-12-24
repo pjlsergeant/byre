@@ -36,15 +36,6 @@ func (a *credentialAdmin) UnlockKeyAbove() (credentials.UnlockKey, string, bool)
 	return unlockKeyAbove(a.t)
 }
 
-func (a *credentialAdmin) ProbeAgent() error {
-	sess, err := openAgentSession()
-	if err != nil {
-		return err
-	}
-	sess.close()
-	return nil
-}
-
 // quietStreams is the verbs' Streams with the progress lines dropped: the
 // editor's page says what it is waiting for itself, and a line written to
 // the terminal under a running TUI would tear its frame.

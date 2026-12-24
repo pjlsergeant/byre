@@ -24,7 +24,7 @@ type fakeUnlock struct {
 	key   *credentials.UnlockKey // the key the file names
 	diag  string                 // a malformed note's diagnostic
 	above *offeredUnlockKey      // what UnlockKeyAbove offers
-	// agentErr is ProbeAgent's answer, and what a check fails with when set.
+	// agentErr is what a check or plan fails with when set.
 	agentErr error
 	// wait, when set, is what a check or plan does before answering: a
 	// test parks the agent here to press esc while it is "asking".
@@ -98,8 +98,6 @@ func (f *fakeCredAdmin) UnlockKeyAbove() (credentials.UnlockKey, string, bool) {
 	}
 	return f.u.above.key, f.u.above.from, true
 }
-
-func (f *fakeCredAdmin) ProbeAgent() error { return f.u.agentErr }
 
 func (f *fakeCredAdmin) CheckUnlockKey(ctx context.Context, key credentials.UnlockKey) (CheckedUnlockKey, error) {
 	f.u.checks++
@@ -280,11 +278,11 @@ func deliver(t *testing.T, m model, cmd tea.Cmd) model {
 func openUnlockPage(t *testing.T, m model) model {
 	t.Helper()
 	m.listCur = 0
-	got, cmd := press(t, m, keyEnter)
+	got, _ := press(t, m, keyEnter)
 	if got.mode != modeCredUnlock {
 		t.Fatalf("enter on the unlock row opened mode %v, want the unlock page", got.mode)
 	}
-	return deliver(t, got, cmd) // the agent probe
+	return got
 }
 
 func onDisk(t *testing.T, admin *fakeCredAdmin) []byte {
@@ -548,10 +546,14 @@ func TestUnlockPageSaysWhenNoAgentIsReachable(t *testing.T) {
 	admin.u.key = &key
 	admin.u.agentErr = errors.New("no SSH agent reachable")
 	page := openUnlockPage(t, unlockModel(t, admin))
-	v := page.viewCredUnlock()
-	if !shows(v, "no SSH agent reachable") || !shows(v, "still work") {
-		t.Fatalf("the page does not say no agent answered:\n%s", v)
+	// Setting a key needs the agent, and says so when it asks.
+	page.unlock.keyInput.SetValue(testUnlockKey(t, 2).String())
+	waiting, cmd := press(t, page, keyEnter)
+	page = deliver(t, waiting, cmd)
+	if v := page.viewCredUnlock(); !shows(v, "no SSH agent reachable") || admin.u.sets != 0 {
+		t.Fatalf("set with no agent: sets=%d\n%s", admin.u.sets, v)
 	}
+	page.unlock.keyInput.SetValue("")
 	// Remove is the second action, rekey the third; both are reachable.
 	removed, _ := press(t, page, keyDown, keyEnter)
 	if admin.u.unsets != 1 || removed.fieldRows(fEnv)[0].text != UnlockRowPassphrase {
@@ -811,27 +813,6 @@ func TestFirstCredentialKeyChoiceDisclosesTheWholeFile(t *testing.T) {
 	m, _ = press(t, m, keyUp, keyRight)
 	if v := m.viewCredPass(); !shows(v, "this changes how the whole file unlocks") {
 		t.Fatalf("the SSH-key choice does not disclose the whole file:\n%s", v)
-	}
-}
-
-func TestUnlockPageDropsAStaleProbeAnswer(t *testing.T) {
-	key := testUnlockKey(t, 1)
-	admin := unlockAdmin(t, derivedFor(key))
-	admin.u.key = &key
-	admin.u.agentErr = errors.New("no SSH agent (SSH_AUTH_SOCK is not set)")
-	m := unlockModel(t, admin)
-	m.listCur = 0
-	first, staleCmd := press(t, m, keyEnter)
-	stale := staleCmd() // the first opening's probe: no agent
-	left, _ := press(t, first, keyEsc)
-	admin.u.agentErr = nil
-	left.listCur = 0
-	reopened, cmd := press(t, left, keyEnter)
-	reopened = deliver(t, reopened, cmd) // this opening's probe: an agent
-	next, _ := reopened.Update(stale)
-	got := next.(model)
-	if got.unlock.agentErr != "" || !got.unlock.agentKnown {
-		t.Fatalf("the stale probe answer was taken: agentErr=%q", got.unlock.agentErr)
 	}
 }
 

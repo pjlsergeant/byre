@@ -190,10 +190,6 @@ func TestEditorAdminUnlockReads(t *testing.T) {
 	if a.UnlockDisclosure() != "" {
 		t.Fatal("a project config carries the whole-file disclosure")
 	}
-	t.Setenv(agentSocketEnv, "")
-	if err := a.ProbeAgent(); !errors.Is(err, errNoAgent) {
-		t.Fatalf("probe with no agent: %v", err)
-	}
 }
 
 // testPathsFor resolves an already-set-up project's paths.

@@ -914,9 +914,9 @@ key outside byre: a signature over byre's request IS the passphrase.
    unlocked, value in the box.
 6. Editor: `byre config` → Env vars → the top row reads `Unlock: names
    SSH key SHA256:...`; Enter → the unlock page shows the dedicated-key
-   warning and `The passphrase is never shown here — ...`; with the agent
-   unreachable the page says so and `Change the passphrase (typed)…`
-   still works.
+   warning and `The passphrase is never shown here; ...`; with the agent
+   unreachable, locking to a key says so and `Change the passphrase
+   (typed)…` still works.
 7. TEARDOWN: `byre credentials unlock-key unset`, unset the row, remove
    the qa key from every agent and delete it from 1Password.
 
