@@ -336,3 +336,26 @@ func TestUnlockKeyWhereReadsAnInvalidTemplatesBlock(t *testing.T) {
 		}
 	}
 }
+
+// The file being written is never "above" itself: a project config that
+// names a key, with nothing above naming one, is offered nothing -- by set
+// or by the editor.
+func TestTheFileBeingWrittenIsNotOfferedItsOwnKey(t *testing.T) {
+	proj, _, _ := keyLockedProject(t, 1)
+	tgt := projectCredTarget(testPathsFor(t, proj))
+	if k, from, ok := unlockKeyAbove(tgt); ok {
+		t.Fatalf("the project was offered its own key %s from %s", k.Fingerprint(), from)
+	}
+	a := &credentialAdmin{s: ttyStreams(&bytes.Buffer{}), t: tgt}
+	if _, _, ok := a.UnlockKeyAbove(); ok {
+		t.Fatal("the editor would pre-select the project's own key")
+	}
+	passphraseSeam(t, "v2")
+	var errBuf bytes.Buffer
+	if err := CredentialsSetWithUnlockKey(ttyStreams(&errBuf), proj, "K2", false, false, "", ""); err != nil {
+		t.Fatalf("%v\n%s", err, errBuf.String())
+	}
+	if strings.Contains(errBuf.String(), "use SSH unlock key") {
+		t.Fatalf("set offered a key:\n%s", errBuf.String())
+	}
+}

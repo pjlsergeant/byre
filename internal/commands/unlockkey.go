@@ -820,6 +820,11 @@ func unlockKeyAbove(t credTarget) (credentials.UnlockKey, string, bool) {
 	}
 	files := t.above()
 	for i := len(files) - 1; i >= 0; i-- {
+		if files[i].Path == t.path {
+			// The file being written is not above itself, wherever the
+			// walk puts it.
+			continue
+		}
 		b, has, err := config.ParseCredentialsBlock(files[i].Raw)
 		if err != nil || !has || !b.HasUnlockKey {
 			continue

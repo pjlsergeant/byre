@@ -139,11 +139,13 @@ func projectCredTarget(paths project.Paths) credTarget {
 		prepare:  paths.Bootstrap,
 		above: func() []config.CascadeFile {
 			// Best-effort: a cascade that cannot be walked offers nothing.
+			// The project config itself is in the walk; unlockKeyAbove
+			// leaves out the file being written by its path.
 			files, err := config.CascadeFiles(paths.WorkDir)
-			if err != nil || len(files) == 0 {
+			if err != nil {
 				return nil
 			}
-			return files[:len(files)-1] // everything but the project config itself
+			return files
 		},
 	}
 }
