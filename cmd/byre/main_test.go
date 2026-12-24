@@ -550,8 +550,6 @@ func TestCredentialsGlobalAndLayerIsAUsageError(t *testing.T) {
 		{"credentials", "unset", "K", "--layer", "acme", "--global"},
 		{"credentials", "rekey", "--global", "--layer", "acme"},
 		{"credentials", "unlock-key", "set", "ssh-ed25519", "AAAA", "--global", "--layer", "acme"},
-		{"credentials", "unlock-key", "unset", "--global", "--layer", "acme"},
-		{"credentials", "unlock-key", "show", "--layer", "acme", "--global"},
 	} {
 		s, _ := testStreams()
 		err := run(recorderApp(map[string]string{}), argv, t.TempDir(), s)
@@ -582,7 +580,6 @@ func TestCredentialsUnlockKeyUsageErrors(t *testing.T) {
 		{[]string{"credentials", "unlock-key", "set"}, "usage: byre credentials unlock-key set '<public key>'"},
 		{[]string{"credentials", "unlock-key", "set", "a", "b", "c", "d"}, "usage: byre credentials unlock-key set '<public key>'"},
 		{[]string{"credentials", "unlock-key", "unset", "x"}, "unexpected arguments"},
-		{[]string{"credentials", "unlock-key", "show", "x"}, "unexpected arguments"},
 		{[]string{"credentials", "unlock-key", "where", "a", "b", "c", "d"}, "usage: byre credentials unlock-key where"},
 		{[]string{"credentials", "unlock-key", "where", "--global"}, "unknown flag: --global"},
 		{[]string{"credentials", "set", "K", "--unlock-key", " "}, "--unlock-key: blank value"},

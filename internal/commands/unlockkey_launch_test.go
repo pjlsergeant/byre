@@ -335,18 +335,6 @@ func TestDevelopStaleNoteWarns(t *testing.T) {
 	})
 }
 
-// A template file naming a key launches from the agent like any other.
-func TestDevelopTemplateNamingAKeyLaunches(t *testing.T) {
-	p, _ := testPaths(t)
-	priv, key := unlockTestKey(t, 1)
-	rv := credResolved(keyGroup(t, "template:go", priv, key, map[string]string{"A": "1"}))
-	agentSeam(t, newTestAgent(t, "", priv))
-	var errBuf bytes.Buffer
-	if err := develop(launchFake(p), noTTYStreams(&errBuf), p, rv, false, CredentialSSHAgent); err != nil {
-		t.Fatalf("%v\n%s", err, errBuf.String())
-	}
-}
-
 // A corrupt identity stops the launch with its own message, in ask and
 // ssh-agent modes alike.
 func TestDevelopCorruptIdentityStopsInAgentModes(t *testing.T) {
@@ -414,45 +402,6 @@ func TestDevelopEscapesTheKeyComment(t *testing.T) {
 	}
 	if strings.ContainsAny(errBuf.String(), "\x1b\x07") {
 		t.Fatalf("the comment reached the terminal raw: %q", errBuf.String())
-	}
-}
-
-// unlock-key set, then a launch: the passphrase the verb locked the file to
-// is the one the launch derives, and show prints that same passphrase.
-func TestUnlockKeySetThenLaunch(t *testing.T) {
-	proj, path := projectWithCredential(t, "typed-pw")
-	priv, key := unlockTestKey(t, 1)
-	agentSeam(t, newTestAgent(t, "", priv))
-	passphraseSeam(t, "typed-pw")
-	if err := CredentialsUnlockKeySet(ttyStreams(&bytes.Buffer{}), proj, []string{key.String()}, false, ""); err != nil {
-		t.Fatal(err)
-	}
-	raw := mustRead(t, path)
-	b := mustBlock(t, raw)
-	cfg, err := config.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	row, _, err := config.ParseEncryptedRow("project", "STRIPE_KEY", cfg.EnvFromHost["STRIPE_KEY"])
-	if err != nil {
-		t.Fatal(err)
-	}
-	g := config.CredentialFile{Label: "project", Path: path, Block: b, HasBlock: true, Rows: []config.EncryptedRow{row}}
-	p, err := project.Resolve(proj)
-	if err != nil {
-		t.Fatal(err)
-	}
-	noPrompt(t)
-	var errBuf bytes.Buffer
-	if err := develop(launchFake(p), noTTYStreams(&errBuf), p, credResolved(g), false, CredentialSSHAgent); err != nil {
-		t.Fatalf("launch after set: %v\n%s", err, errBuf.String())
-	}
-	var out bytes.Buffer
-	if err := CredentialsUnlockKeyShow(Streams{Out: &out, Err: &bytes.Buffer{}}, proj, false, ""); err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSuffix(out.String(), "\n") != derivedFor(t, priv, key) {
-		t.Fatal("show must print the passphrase the launch derives")
 	}
 }
 

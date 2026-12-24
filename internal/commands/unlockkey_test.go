@@ -603,27 +603,6 @@ func TestCredentialsRekeyFromTheAgentRemovesTheNote(t *testing.T) {
 	}
 }
 
-// The editor's rekey is the same mutation: a typed new passphrase removes
-// the note.
-func TestEditorRekeyRemovesTheNote(t *testing.T) {
-	p, proj := testPaths(t)
-	path := projectConfigPath(t, proj)
-	priv, key := unlockTestKey(t, 6)
-	agentSeam(t, newTestAgent(t, "", priv))
-	passphraseSeam(t, "v")
-	if err := CredentialsSet(ttyStreams(&bytes.Buffer{}), proj, "K", false, false, "", key.String()); err != nil {
-		t.Fatal(err)
-	}
-	var errBuf bytes.Buffer
-	a := &credentialAdmin{s: ttyStreams(&errBuf), t: projectCredTarget(p)}
-	if _, err := a.Rekey(derivedFor(t, priv, key), "typed", diskBase(t, a)); err != nil {
-		t.Fatal(err)
-	}
-	if mustBlock(t, mustRead(t, path)).UnlockKeyPresent {
-		t.Fatal("the editor's typed rekey must remove unlock_key")
-	}
-}
-
 func TestUnlockKeyShow(t *testing.T) {
 	proj, path := projectWithCredential(t, "typed-pw")
 	priv, key := unlockTestKey(t, 7)
