@@ -11,6 +11,10 @@ description: the honest contract, including what byre is not
   mint yourself with `claude setup-token` and hand over at an explicit
   prompt
   ([ADR 0017](https://github.com/pjlsergeant/byre/blob/main/docs/adr/0017-shared-agent-identity.md)).
+  The one exception is one you set up: a config file that names an
+  [SSH unlock key](/docs/how-do-i/configure/#unlock-credentials-with-my-ssh-key-instead-of-typing-a-passphrase)
+  has byre ask your SSH agent, on the host, for a signature with that
+  key. The agent itself never reaches the box.
 - **Not boxed, by design:** the network (open by default -- enable the
   default-deny firewall skill to close it to a derived allowlist) and
   the project itself (mounted read-write -- it's the agent's job to edit

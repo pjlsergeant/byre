@@ -854,8 +854,9 @@ each developed once.
    `QA_GLOBAL` row → `Override here` → Source to `[disabled]`, accept,
    `^s`. `byre develop` in B → no unlocking
    line, no prompt, and `QA_GLOBAL` is unset in the box. A still asks.
-4. Rotate: `byre config --global` → Env vars → `r` → current passphrase,
-   new one twice → the modal closes with no error. A's next develop accepts only the new
+4. Rotate: `byre config --global` → Env vars → `r` → the unlock page →
+   `Change the passphrase (typed)…` → current passphrase, new one twice →
+   the modal closes with no error. A's next develop accepts only the new
    passphrase. `byre credentials rekey --global` from any directory
    (outside A and B too) does the same and enrolls no project there.
 5. Moved file: open `byre config --global` → Env vars in one window; in
@@ -869,6 +870,55 @@ each developed once.
 7. TEARDOWN: `byre credentials unset QA_GLOBAL --global` (and the step-5
    row), `byre mcp remove --global qa`, delete the `[credentials]` block;
    rm both boxes and images.
+
+## Journey: SSH unlock key, field checks
+
+The unit and gated suites drive an in-process agent and a stock
+`ssh-agent`; these legs need real agents, a real ssh hop and a phone, so
+they run by hand before a release. Use a throwaway Ed25519 key made for
+the pass (never a login key), a project P with one dummy credential, and
+OpenSSH's `ssh-agent` unless the leg names another. Never sign with the
+key outside byre: a signature over byre's request IS the passphrase.
+
+1. Local 1Password agent (`SSH_AUTH_SOCK` at 1Password's socket; key
+   created in 1Password). `byre credentials unlock-key set '<key line>'`
+   → two approval prompts (note what 1Password's prompt says, and whether
+   it asks for both requests or remembers the first); `byre: the project
+   config (...) now unlocks with SSH key SHA256:...`, then the
+   save-the-passphrase instruction. `byre develop` → `byre: unlocking
+   credentials: project (1, SSH key)`, the `asking your SSH agent` line,
+   one approval, `project config credentials unlocked by SSH key ...`,
+   no passphrase prompt, value in the box. Lock 1Password and run
+   `byre develop` again: note whether the key is still listed (a
+   prompt to unlock 1Password) or reported `not in your agent` (then
+   the passphrase prompt).
+2. Forwarded 1Password agent: `ssh -A` to the inttest VM from the
+   1Password machine, `byre develop` P's copy there (restored from a
+   backup, or locked to the same key) → the approval appears on the
+   laptop, the box gets the value. `byre credentials unlock-key show`
+   on the remote side prints the same 52 characters as on the laptop.
+3. `ssh-add -c ~/.ssh/<qa key>` → `byre develop` → the `ssh-askpass`
+   confirm appears; declining it → `the SSH agent refused to sign ...`,
+   then the passphrase prompt; accepting → unlocked.
+4. Stale forwarded socket in tmux: start tmux inside an `ssh -A`
+   session, detach, log out, log back in WITHOUT reattaching the old
+   socket's session, attach the old tmux → `byre develop` there → `byre:
+   the SSH agent at <socket> did not answer` (or `no SSH agent
+   reachable`) within about 2 seconds, then the passphrase prompt.
+   `byre develop --credentials=ssh-agent < /dev/null` stops naming the
+   locked file and the other modes.
+5. Phone with no agent: save `byre credentials unlock-key show` output
+   in the password manager; from the phone's ssh client (no agent
+   forwarded) `byre develop` → no agent line beyond `no SSH agent
+   reachable`, the passphrase prompt; paste the saved passphrase →
+   unlocked, value in the box.
+6. Editor: `byre config` → Env vars → the top row reads `Unlock: names
+   SSH key SHA256:...`; Enter → the unlock page shows the dedicated-key
+   warning and `The passphrase is never shown here — ...`; with the agent
+   unreachable the page says so and `Change the passphrase (typed)…`
+   still works.
+7. TEARDOWN: `byre credentials unlock-key unset`, unset the row, remove
+   the qa key from every agent and delete it from 1Password.
 
 ## Journey: shared-auth hooks with dummy logins
 

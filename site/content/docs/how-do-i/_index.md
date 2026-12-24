@@ -15,6 +15,7 @@ description: the cookbook -- every recipe is a question, a tldr, and a shipped f
 - [Expose a port to see the box's dev server?](/docs/how-do-i/configure/#expose-a-port-to-see-the-boxs-dev-server)
 - [Pass env vars into the box?](/docs/how-do-i/configure/#pass-env-vars-into-the-box)
 - [Use my API key instead of an agent login?](/docs/how-do-i/configure/#use-my-api-key-instead-of-an-agent-login)
+- [Unlock credentials with my SSH key instead of typing a passphrase?](/docs/how-do-i/configure/#unlock-credentials-with-my-ssh-key-instead-of-typing-a-passphrase)
 - [Use Podman instead of Docker?](/docs/how-do-i/configure/#use-podman-instead-of-docker)
 - [Mount other folders from the host?](/docs/how-do-i/configure/#mount-other-folders-from-the-host)
 - [Bring my dotfiles and shell setup into every box?](/docs/how-do-i/configure/#bring-my-dotfiles-and-shell-setup-into-every-box)

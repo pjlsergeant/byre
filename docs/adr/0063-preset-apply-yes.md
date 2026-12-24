@@ -74,8 +74,9 @@ diff. The lines do not gate. The human's confirm against them does, and
 
 So `--yes` refuses, naming the rows, whenever either side carries an
 `encrypted:` or `encrypted-file:` row or the credential review has any line
-to show (an identity arriving, leaving or replaced; a side it could not
-read). Either side, and unchanged rows too: the rule is about who vouches
+to show (an identity arriving, leaving or replaced; an SSH unlock key
+appearing, changing or vanishing, ADR 0057 as amended 2026-12-24; a side
+it could not read). Either side, and unchanged rows too: the rule is about who vouches
 for the value, and the review's silence over an unchanged row is not a
 human having looked at it. Rows are read from the raw `env_from_host`
 table, so a row an `[env]` literal shadows counts though the review's diff

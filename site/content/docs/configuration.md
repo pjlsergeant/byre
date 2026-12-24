@@ -22,7 +22,11 @@ The editor shows one screen, organized the way `byre status` reports:
   network open`. An env var's value opens in your `$EDITOR` with `^e`
   and comes back to the field for Enter to keep; it is one line, so a
   value with a line break, a tab or another control character is refused,
-  and the file your editor saved is kept, its path named.
+  and the file your editor saved is kept, its path named. Once the file
+  holds a credential, an **Unlock** row heads the env vars and says how
+  its credentials unlock (`Unlock: passphrase`, or the SSH key it
+  names); Enter on it changes that
+  ([how](/docs/how-do-i/configure/#unlock-credentials-with-my-ssh-key-instead-of-typing-a-passphrase)).
 
 <!-- image-placeholder: config-grants-section -->
 

@@ -1,7 +1,12 @@
 # The launch record: what byre told the engine, addressed by its own hash
 
 > **Amended by ADR 0057**: the record also carries the credential unlock
-> outcome and per-key decrypt outcomes, keys never values.
+> outcome and per-key decrypt outcomes, keys never values. Since
+> 2026-12-24 it also carries `credential_methods`: per contributing file,
+> whether its passphrase was typed (`passphrase`) or produced by an SSH
+> unlock key (`ssh-key`, with the key's fingerprint). The field is pinned
+> in the serialization golden with the rest; older readers skip it, so the
+> record version did not move.
 
 > **Amended by ADR 0059**: byre's one-shot helpers launch no session and write
 > no launch record; their labels and the sweeps that find them are ADR 0059's.

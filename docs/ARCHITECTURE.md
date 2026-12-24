@@ -260,8 +260,9 @@ finds "is a session running for this directory?".
 before `create`, byre writes what it is about to tell the engine --
 binds, ports, volumes, env KEYS (never values), network posture and
 resolved egress, the image tag AND digest and the effective base,
-`run_args` verbatim, and the
-skill identities -- to
+`run_args` verbatim, the
+skill identities, and the credential unlock outcome with how each file's
+passphrase was obtained (typed, or from which SSH unlock key) -- to
 `~/.byre/projects/<id>/launches/<sha256>.toml`, named by the sha256 of
 its own bytes, and stamps that hash on the container. It records what
 byre TOLD THE ENGINE, deliberately not the config that produced it: the
@@ -713,8 +714,11 @@ Runtime constants:
   (`KEY = ""`). A credential row asks the host for nothing: it carries
   an age ciphertext this config file's own `[credentials]` identity
   opens, and it is delivered over the credential channel onto the
-  session tmpfs rather than as `-e` (ADR 0057); it is classified
-  rendered wherever it appears (ciphertext elides, values never render).
+  session tmpfs rather than as `-e` (ADR 0057). The identity is wrapped
+  under the file's passphrase, which launch gets from a prompt, stdin,
+  or -- for a file whose block names an SSH unlock key -- by asking the
+  host's SSH agent to sign with that key, before the setup lock is
+  taken. The row is classified rendered wherever it appears (ciphertext elides, values never render).
   Host env is otherwise isolated (ADR 0026).
 - The launcher, in order:
   1. wait at the launch gate if a network-posture skill is enabled
@@ -790,7 +794,8 @@ same tree). The invariants every command keeps:
 only where you asked for the write: files you edit, the `byre config`
 editor, the declaration verbs (`byre mcp add`/`remove`, `byre
 claude-skill add`/`remove`, `byre context add`/`remove`), `byre
-credentials set`/`unset` (the `[credentials]` rows of the project's
+credentials set`/`unset`/`rekey`/`unlock-key set|unset` (the
+`[credentials]` rows and block of the project's
 config, with `--layer` a layer's, or with `--global` the global
 config's), `byre layer new` (a stub layer
 file), `byre preset apply` (after its review), `byre restore` (after its own, and only into a

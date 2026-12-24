@@ -54,8 +54,9 @@ your config files can replace them.
   `[credentials]` block, which is itself wrapped under a passphrase with
   scrypt
   ([ADR 0057](https://github.com/pjlsergeant/byre/blob/main/docs/adr/0057-project-credentials.md)).
-- **Unlock.** byre decrypts only at launch, after you enter the
-  passphrase. It writes the decrypted plaintext to exactly one
+- **Unlock.** byre decrypts only at launch, after it has the file's
+  passphrase -- typed, or produced by your SSH agent from the file's
+  [SSH unlock key](#ssh-unlock-keys). It writes the decrypted plaintext to exactly one
   filesystem place -- a per-session tmpfs that empties when the box
   stops -- and to no host file, image layer, engine-visible config
   value, or volume.
@@ -71,7 +72,7 @@ your config files can replace them.
   project turns it off with `KEY = ""`. Once the global config holds
   one, every `byre develop` on the machine asks for that file's
   passphrase, and a launch with no terminal stops unless it passes
-  `--credentials=skip` or `--credentials=stdin`
+  `--credentials=skip`, `--credentials=stdin` or `--credentials=ssh-agent`
   ([ADR 0057](https://github.com/pjlsergeant/byre/blob/main/docs/adr/0057-project-credentials.md),
   amended 2026-12-20).
 
@@ -149,6 +150,84 @@ your config files can replace them.
   `--file` route are in the
   [configuration reference](/docs/configuration-reference/) (file-kind
   input needs an existing identity).
+
+### SSH unlock keys
+
+A file whose credentials unlock with an
+[SSH unlock key](/docs/how-do-i/configure/#unlock-credentials-with-my-ssh-key-instead-of-typing-a-passphrase)
+still has one lock, its passphrase; your SSH agent produces that
+passphrase by signing with the key. So everything above holds, and so
+does this:
+
+- **The passphrase is as safe as the key.** It is far harder to guess
+  than a typed one, and no safer than the private key behind it: anyone
+  who can get ONE signature with that key from an agent holding it has
+  the passphrase, and the file names which key to ask for. A private key
+  file left unencrypted on the same disk, or in the same backup, opens
+  the credentials with no secret at all. Use a key made only for this:
+  in no `authorized_keys`, kept in a password manager or
+  passphrase-protected.
+- **One signature is the passphrase for good, for every file locked to
+  that key**, on any machine, files you make later included. Standard
+  OpenSSH tools can make that signature too, and the agent's prompt for
+  it looks the same as byre's; a signature file made with your unlock
+  key is the passphrase. After a suspected leak, make a new key and
+  lock each file to it -- `byre credentials unlock-key where` lists them.
+  That is not enough for a file someone may have copied: the copy still
+  opens with the old passphrase, and decrypts values you add later. For
+  those, change the credentials where they were issued, remove the rows
+  and the file's whole `[credentials]` block, and set the values again.
+  Removing the rows alone keeps the block, and the old passphrase with it.
+- **Losing the key loses the values**, unless you saved the passphrase
+  with `byre credentials unlock-key show`. That an agent signs the same
+  way every time is how agents behave, not something their makers
+  promise; if one stops, the saved passphrase is the only way in.
+- **What `unlock-key show` prints is the secret itself**, on your
+  terminal, in scrollback, in anything recording the session.
+- **Files are linkable.** The public key in a file shows which files and
+  backups share one passphrase.
+- **Consent is whatever your agent asks for.** Typing a passphrase is a
+  deliberate act at every launch. With a key it is an approval in
+  1Password, a confirm for a key added with `ssh-add -c`, or nothing at
+  all for a plain agent; byre cannot tell which, and prints which key
+  opened which file. The agent's prompt names the key, never the file or
+  that the result is a lasting passphrase -- which is why the key should
+  be one whose prompt can only mean this.
+- **A launch with no terminal** still stops, unless you pass
+  `--credentials=ssh-agent`. With that flag and an agent that approves
+  silently, credentials are delivered with no human act.
+- **Forwarded agents.** A machine you forward your agent to can ask for
+  the signature too.
+- **The box never gets your agent**, unless you mount its socket in.
+  Doing that gives the AI agent the passphrase of every file locked to a
+  key the agent holds. byre does not stop you.
+- **A copied block.** Whoever can read one config file and write another
+  can copy the first file's `[credentials]` block and rows into the
+  second; one approval at the second's next launch delivers them into
+  its box. A typed passphrase reused across files allowed this already;
+  one key across files makes it the normal case. The preset and restore
+  reviews flag the replaced identity.
+- **A self-edit box with a silent agent.** A `--self-edit` box can add a
+  credential row to its project's config ([below](#self-edit-sessions));
+  with a key on an agent that approves without asking, that row is
+  delivered with nothing asked. The plan line and the `unlocked by SSH
+  key` line are the only signs.
+- **Whoever writes a config file can name any key**, your login key
+  included. That costs you one approval prompt for a key you did not
+  choose (none on a silent agent). The passphrase it produces opens
+  nothing unless the file also holds a block locked to that key -- the
+  copied block above -- and the launch line names the file that asked.
+- **A slow agent delays the launch**: up to 2 seconds for an agent that
+  does not answer, and up to 60 for the whole agent step, before the
+  prompt. Ctrl-C stops the launch; `SSH_AUTH_SOCK= byre develop` skips
+  the agent.
+- **Older byre cannot read these files.** A byre from before SSH unlock
+  keys refuses a config file that names one, at launch and in the
+  credentials commands. It also cannot back up such a project (unless
+  `--no-credentials`) or restore a backup of one. Upgrade byre on every
+  machine that will open the file
+  ([ADR 0057](https://github.com/pjlsergeant/byre/blob/main/docs/adr/0057-project-credentials.md),
+  amended 2026-12-24).
 
 ## The engine and the host
 
@@ -413,6 +492,8 @@ Confidentiality:
   encrypted rows and the `[credentials]` block from the copy that
   travels, and says nothing about a volume's contents or about any other
   file you send alongside.
+- A backup whose config names an SSH unlock key needs this byre or newer
+  to restore ([why](#ssh-unlock-keys)).
 - **A crash byre cannot catch runs no cleanup.** SIGKILL or power loss
   can leave a staging directory under `~/.byre/staging` holding volume
   bytes, plaintext secrets included. byre cannot tell a crashed verb's

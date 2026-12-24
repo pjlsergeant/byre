@@ -103,11 +103,18 @@ Each row's **Source** picker says where the value comes from: a literal
 (baked into the image, so `docker history` shows it), a host source
 read at launch (`ANTHROPIC_API_KEY = "env:ANTHROPIC_API_KEY"`), or an
 encrypted **project credential** that lives in the config and unlocks
-with a passphrase at launch (`byre credentials set KEY` writes one from
-the command line). Switching the source moves the entry rather than
-leaving a twin behind. Every source, the default passthroughs and the
-reserved `BYRE_` names:
+at launch (`byre credentials set KEY` writes one from the command line).
+Switching the source moves the entry rather than leaving a twin behind.
+Every source, the default passthroughs and the reserved `BYRE_` names:
 [`[env_from_host]`](/docs/configuration-reference/#key-reference).
+
+**How project credentials are locked.** Each config file -- this
+project's, a layer, your global config -- has one passphrase that opens
+all of its credentials, chosen when you add the file's first one. byre
+asks for it when a launch needs that file's values. You can type it, or
+let your SSH agent produce it from a key the file names
+([below](#unlock-credentials-with-my-ssh-key-instead-of-typing-a-passphrase)).
+There is no recovery: lose the passphrase and you set the values again.
 
 ## Use my API key instead of an agent login?
 
@@ -143,17 +150,109 @@ it accepts the value. To keep it out of one project, set the key to
 **disabled** in that project's Env vars (`KEY = ""`).
 
 What it costs: once the global config holds a credential, every
-`byre develop` on the machine asks for its passphrase, and a launch with
+`byre develop` on the machine needs its passphrase, and a launch with
 no terminal stops unless you pass `--credentials=stdin` (passphrases on
-stdin) or `--credentials=skip` (launch without them). Rotate the
-passphrase with `r` on the same Env vars list, or with
-`byre credentials rekey --global`.
+stdin) or `--credentials=skip` (launch without them) -- or the global
+config names an [SSH unlock key](#unlock-credentials-with-my-ssh-key-instead-of-typing-a-passphrase)
+and you pass `--credentials=ssh-agent`. Change the passphrase from the
+same Env vars list (`r`, then **Change the passphrase (typed)**), or
+with `byre credentials rekey --global`.
 
 A `byre backup` carries the project config only, so a global credential
 does not travel with it; on another machine, that machine's own global
 config decides what the box gets. If `~/.byre/default.config` is a
 symlink into your dotfiles, byre's first save replaces it with a plain
 file and the dotfiles copy keeps its old content.
+
+## Unlock credentials with my SSH key instead of typing a passphrase?
+
+tldr: `byre config` -> **Env vars** -> Enter on the **Unlock** row and
+paste an Ed25519 public key from your SSH agent (or `byre credentials
+unlock-key set '<public key>'`).
+
+byre asks your SSH agent to sign with that key, and turns the signature
+into a long passphrase for the file. The passphrase is still the file's
+only lock -- the key just produces it -- so where no agent is reachable
+you paste the same passphrase at the prompt. The same key produces the
+same passphrase in every file that names it, so one approval at launch
+opens all of them. That works with an agent forwarded over `ssh -A`,
+so byre on a remote machine can ask the agent on your laptop.
+
+**Make a key for this alone.** Use an SSH key made only for this: in no
+`authorized_keys`, and kept in a password manager or
+passphrase-protected. One signature from it is the passphrase for good,
+so an approval for it should never be routine. It must be Ed25519
+(`ssh-ed25519`): other key types, and hardware (`sk-`) keys, cannot
+produce the same passphrase every time, and byre refuses them. Make one
+in your password manager's SSH agent (1Password: a new SSH key,
+Ed25519), or with OpenSSH:
+
+```sh
+ssh-keygen -t ed25519 -f ~/.ssh/byre-unlock -C byre-unlock
+ssh-add ~/.ssh/byre-unlock
+ssh-add -L          # prints the public key line to paste
+```
+
+**Lock a file to it.** In `byre config`, **Env vars** has an **Unlock**
+row at the top once the file holds a credential (`Unlock: passphrase`).
+Enter on it (or `r`) opens the unlock page: paste the public key line
+into **Lock to SSH public key** and press Enter. byre asks your agent to
+sign twice, to check the key signs the same way each time -- two
+approvals if your agent asks per request -- then, unless the agent can
+already open the file, asks for its current passphrase, and re-wraps the file's credentials under the key's;
+the stored values do not change. For a file with no credentials yet, the
+passphrase dialog for its first one offers **Unlock with: an SSH key**
+instead of a typed passphrase, and pre-selects a key that your global
+config or a layer this file uses already names (`byre credentials set`
+asks whether to use it). From the command line:
+
+```sh
+byre credentials unlock-key set 'ssh-ed25519 AAAA... byre-unlock'
+byre credentials set STRIPE_KEY --unlock-key 'ssh-ed25519 AAAA...'   # a file's first credential
+```
+
+Add `--layer <name>` or `--global` for those files.
+
+**Save the passphrase once.** Run `byre credentials unlock-key show`
+and store what it prints in your password manager. It is the way in
+from a machine with no agent -- a phone, say -- where you paste it at
+the passphrase prompt, and the only way in if you ever lose the key.
+What it prints opens every file locked to that key, so don't run it
+where the output is logged or recorded. The editor never shows it.
+
+**What a launch does.** `byre develop` says which key it is asking for
+and which file named it, then which files the key unlocked:
+
+```text
+byre: unlocking credentials: project (3, SSH key)
+byre: asking your SSH agent for the passphrase (key SHA256:... byre-unlock, named by project config; Ctrl-C stops the launch, SSH_AUTH_SOCK= skips this)
+byre: project config credentials unlocked by SSH key SHA256:... (byre-unlock)
+```
+
+If the agent isn't reachable, doesn't
+hold the key, or refuses, byre says so in one line and prompts as usual;
+it waits at most 60 seconds for the agent. `SSH_AUTH_SOCK= byre develop`
+skips the agent for one launch. A launch with no terminal still stops
+unless you pass `--credentials=ssh-agent`, which takes passphrases only
+from the agent and stops if any file is left locked.
+`--credentials=stdin` and `--credentials=skip` never contact the agent.
+
+**See and change it.** The Unlock row says what each file names;
+`byre credentials list` prints the same per file, and `byre status`
+also shows how the running box's launch unlocked each one.
+`byre credentials unlock-key where` lists every config file on this
+machine that names a key (give it a public key to list only that one's).
+To replace the key, lock the file to the new one the same way. To stop
+using the agent, choose **Remove the SSH unlock key** on the unlock page
+(`byre credentials unlock-key unset`): the passphrase stays the same and
+still opens the file when pasted. **Change the passphrase (typed)** (or
+`byre credentials rekey`) switches the file to a typed passphrase.
+
+If the key may have leaked, replacing it is not enough for a file
+someone may have copied: the copy still opens with the old passphrase.
+What to do then, and everything else byre does and does not claim here
+-- including that a backup of a file that names a key needs this byre
+or newer to restore: [security model](/docs/security-model/#ssh-unlock-keys).
 
 ## Use Podman instead of Docker?
 

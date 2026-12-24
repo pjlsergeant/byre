@@ -121,8 +121,11 @@ that the file travelled.
 **Credentials travel encrypted under the config file's own passphrase.**
 Backup decrypts nothing -- the ciphertext already lives inline in the config
 file, which is ADR 0057's own decision, so it already goes wherever that file
-goes. The restorer needs that passphrase and may rotate it afterwards with
-`byre credentials rekey`. Including credentials is the default, because the
+goes. The restorer needs that passphrase -- for a file that names an SSH
+unlock key, that key in an agent produces it (ADR 0057, amended 2026-12-24)
+-- and may rotate it afterwards with `byre credentials rekey`. A byre older
+than the unlock key cannot read or restore an archive whose config names
+one; that limit is ADR 0057's. Including credentials is the default, because the
 file is the user's to protect.
 
 `--no-credentials` is a statement about the backup FILE and nothing else.

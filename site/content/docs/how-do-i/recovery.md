@@ -72,7 +72,10 @@ command; install it and run `byre restore` again. Once it is through,
 
 **Credentials.** Credentials travel encrypted and still need the source
 config's passphrase at the first launch -- rotate it afterwards with
-`byre credentials rekey` if you want the new machine on its own.
+`byre credentials rekey` if you want the new machine on its own. If the
+config names an SSH unlock key, the key in your agent there produces the
+passphrase (or paste the one you saved), and the new machine needs this
+byre or newer to restore the file.
 Machine-wide volumes (shared agent logins) never travel: log in once on
 the new machine, as any box does.
 

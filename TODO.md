@@ -100,11 +100,6 @@ the rationale lives.
   Logged follow-up, not part of this unit: an editor-style backup form
   (flags only in this cut).
 
-- [ ] (L) **SSH-agent-backed project credentials** (Pete, 2026-09-08): let a
-  credentials identity be keyed to a specific key offered by the user's SSH
-  agent, without copying the private key into byre custody. Specify selection,
-  missing-agent/key behavior, rotation, and passphrase coexistence. ADR 0057.
-
 - [ ] (M) **A symlinked `default.config` or layer file stops being a symlink on
   the first byre save** (found 2026-12-20, plan review for global
   credentials): reads follow the symlink on purpose ("a dotfiles symlink is
