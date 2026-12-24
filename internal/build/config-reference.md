@@ -99,16 +99,7 @@ exceptions noted inline.
   host passthrough -- a value this config carries itself, encrypted:
   `KEY = "encrypted:<blob>"` arrives as an environment variable, and
   `KEY = "encrypted-file:<blob>"` arrives as a file on the session
-  tmpfs with `KEY` holding its path.
-  **How credentials are keyed:** each config file that holds
-  credentials has its own lock -- one passphrase, which opens every
-  credential row in that file and nothing in any other file. A launch
-  that needs a file's rows needs that file's passphrase. You either type
-  it, or your SSH agent produces it from an **SSH unlock key** the file
-  names (the `[credentials]` entry below;
-  setup (https://getbyre.com/docs/how-do-i/configure/#unlock-credentials-with-my-ssh-key-instead-of-typing-a-passphrase)).
-  A lost passphrase cannot be recovered, and neither can the values.
-  You never type those rows: `byre
+  tmpfs with `KEY` holding its path. You never type those rows: `byre
   credentials set KEY` writes one; its input is a single-line masked terminal
   prompt or piped stdin, never a command-line
   argument. The configuration editor's Env screen writes the same encrypted
@@ -176,19 +167,17 @@ exceptions noted inline.
   stored value byte-identical; choosing a typed passphrase that way
   also removes `unlock_key`.
   `unlock_key` is the public half of an Ed25519 key, exactly two fields
-  (no options, no comment). It is not secret, and it is a note, not a
-  second lock: it tells byre which key to ask your SSH agent to sign
-  with, and the passphrase that signature produces opens the file or
-  does not. The same key produces the same passphrase in every file that
-  names it. Write it with `byre credentials unlock-key set`, never by
-  hand: that command re-wraps the identity under the key's passphrase in
-  the same write. Use a key made only for this -- in no
-  `authorized_keys`, kept in a password manager or passphrase-protected
-  -- because one signature from it is the passphrase for good. A string
-  byre cannot read as such a key does not break the file: the launch
-  says why and prompts, and `byre credentials unlock-key unset` or `set`
-  repairs it. A file that names a key cannot be read by a byre older
-  than the feature (security model (https://getbyre.com/docs/security-model/#ssh-unlock-keys)).
+  (no options, no comment). It is a note, not a second lock: it tells
+  byre which key to ask your SSH agent to sign with, and the passphrase
+  that signature produces opens the file or does not; the same key
+  produces the same passphrase in every file. Write it with `byre
+  credentials unlock-key set`
+  (how (https://getbyre.com/docs/how-do-i/configure/#unlock-credentials-with-my-ssh-key-instead-of-typing-a-passphrase)),
+  never by hand: that command re-wraps the identity in the same write. A
+  string byre cannot read as such a key does not break the file: the
+  launch says why and prompts, and `unlock-key unset` or `set` repairs
+  it. An older byre cannot read a file that names a key
+  (security model (https://getbyre.com/docs/security-model/#ssh-unlock-keys)).
   Delivery is **blocking**: byre needs one passphrase per config file
   that contributes a credential, root-most first, and any failure to
   unlock or decrypt stops the launch naming the file, the row, and the

@@ -159,25 +159,22 @@ still has one lock, its passphrase; your SSH agent produces that
 passphrase by signing with the key. So everything above holds, and so
 does this:
 
-- **The passphrase is as safe as the key.** It is far harder to guess
-  than a typed one, and no safer than the private key behind it: anyone
-  who can get ONE signature with that key from an agent holding it has
-  the passphrase, and the file names which key to ask for. A private key
-  file left unencrypted on the same disk, or in the same backup, opens
-  the credentials with no secret at all. Use a key made only for this:
-  in no `authorized_keys`, kept in a password manager or
-  passphrase-protected.
-- **One signature is the passphrase for good, for every file locked to
-  that key**, on any machine, files you make later included. Standard
-  OpenSSH tools can make that signature too, and the agent's prompt for
-  it looks the same as byre's; a signature file made with your unlock
-  key is the passphrase. After a suspected leak, make a new key and
-  lock each file to it -- `byre credentials unlock-key where` lists them.
-  That is not enough for a file someone may have copied: the copy still
-  opens with the old passphrase, and decrypts values you add later. For
-  those, change the credentials where they were issued, remove the rows
-  and the file's whole `[credentials]` block, and set the values again.
-  Removing the rows alone keeps the block, and the old passphrase with it.
+- **The passphrase is as safe as the key, for good.** It is far harder
+  to guess than a typed one, and no safer than the private key behind
+  it: anyone who gets ONE signature with that key from an agent holding
+  it has the passphrase of every file locked to the key, on any machine,
+  files you make later included -- and the file names which key to ask
+  for. Standard OpenSSH tools can make that signature too, and the
+  agent's prompt for it looks the same as byre's. A private key file left
+  unencrypted on the same disk, or in the same backup, opens the
+  credentials with no secret at all. Use a key made only for this, in no
+  `authorized_keys`. After a suspected leak, make a new key and lock each
+  file to it -- `byre credentials unlock-key where` lists them. That is
+  not enough for a file someone may have copied: the copy still opens
+  with the old passphrase, and decrypts values you add later. For those,
+  change the credentials where they were issued, remove the rows and the
+  file's whole `[credentials]` block, and set the values again. Removing
+  the rows alone keeps the block, and the old passphrase with it.
 - **Losing the key loses the values**, unless you saved the passphrase
   with `byre credentials unlock-key show`. That an agent signs the same
   way every time is how agents behave, not something their makers
@@ -201,22 +198,20 @@ does this:
 - **The box never gets your agent**, unless you mount its socket in.
   Doing that gives the AI agent the passphrase of every file locked to a
   key the agent holds. byre does not stop you.
-- **A copied block.** Whoever can read one config file and write another
-  can copy the first file's `[credentials]` block and rows into the
-  second; one approval at the second's next launch delivers them into
-  its box. A typed passphrase reused across files allowed this already;
-  one key across files makes it the normal case. The preset and restore
-  reviews flag the replaced identity.
+- **A copied block, or any key named.** Whoever can read one config
+  file and write another can copy the first file's `[credentials]` block
+  and rows into the second; one approval at the second's next launch
+  delivers them into its box. A typed passphrase reused across files
+  allowed this already; one key across files makes it the normal case.
+  The same writer can name any key, your login key included, at the cost
+  of one approval prompt (none on a silent agent) that opens nothing
+  without such a copied block. The preset and restore reviews flag a
+  replaced identity, and the launch line names the file that asked.
 - **A self-edit box with a silent agent.** A `--self-edit` box can add a
   credential row to its project's config ([below](#self-edit-sessions));
   with a key on an agent that approves without asking, that row is
   delivered with nothing asked. The plan line and the `unlocked by SSH
   key` line are the only signs.
-- **Whoever writes a config file can name any key**, your login key
-  included. That costs you one approval prompt for a key you did not
-  choose (none on a silent agent). The passphrase it produces opens
-  nothing unless the file also holds a block locked to that key -- the
-  copied block above -- and the launch line names the file that asked.
 - **A slow agent delays the launch**: up to 2 seconds for an agent that
   does not answer, and up to 60 for the whole agent step, before the
   prompt. Ctrl-C stops the launch; `SSH_AUTH_SOCK= byre develop` skips

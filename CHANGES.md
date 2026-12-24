@@ -4,39 +4,20 @@
 
 - **Credentials can unlock with an SSH key instead of a typed
   passphrase.** Name an Ed25519 key from your SSH agent for a config
-  file -- `byre config` -> Env vars -> the new **Unlock** row, or
-  `byre credentials unlock-key set '<public key>'` -- and byre asks the
-  agent to sign with it at launch and turns the signature into the
-  file's passphrase. It works with 1Password's SSH agent and with an
-  agent forwarded over ssh. The passphrase is still the file's one lock:
-  `byre credentials unlock-key show` prints it, for saving in a password
-  manager and pasting at the prompt where there is no agent. The same
-  key gives the same passphrase in every file, so one approval opens all
-  of them. Use a key made only for this. `unlock-key unset` stops asking
-  the agent and keeps the passphrase; `unlock-key where` lists every
-  config file on the machine that names a key; `byre credentials set KEY
-  --unlock-key '<public key>'` locks a file's first credential to a key,
-  and a key your global config or a layer names is offered there. A
-  typed `byre credentials rekey` removes the key. If the agent is
-  missing, silent, or refuses, the launch says so in one line and
-  prompts as before. A launch with no terminal still stops, unless you
-  pass the new `--credentials=ssh-agent`, which takes passphrases only
-  from the agent. `--credentials=stdin` and `skip` never contact it.
-  `byre credentials list` and `byre status` say how each file unlocks,
-  and the preset and restore reviews flag an unlock key appearing,
-  changing or vanishing, which `preset apply --yes` refuses.
-  `site/content/docs/how-do-i/configure.md`,
-  `site/content/docs/security-model.md`.
+  file -- `byre config` -> Env vars -> the **Unlock** row, or `byre
+  credentials unlock-key set '<public key>'` -- and byre asks the agent
+  to sign with it at launch and turns the signature into the file's
+  passphrase. It works with 1Password's SSH agent and with a forwarded
+  agent. The passphrase is still the file's one lock: `byre credentials
+  unlock-key show` prints it, for a password manager and for machines
+  with no agent. Use a key made only for this.
+- **`--credentials=ssh-agent`** takes passphrases only from the SSH
+  agent, so a launch with no terminal can unlock credentials.
 - **A byre older than this cannot read a config file that names an SSH
-  unlock key.** Its launch and credentials commands refuse the file,
-  its `byre backup` fails on the project unless `--no-credentials`, and
-  it cannot restore a backup of one. Upgrade byre on every machine that opens such a file.
-- **`byre status --data` is version 5.** It gains
-  `credential_methods` -- how the running box's launch got each file's
-  passphrase (`file`, `method` = `passphrase` or `ssh-key`, `key`) --
-  and `credential_unlock_notes` -- how each config file with credentials
-  says it unlocks today (`file`, `unlock`, `key`, or `error`). Both are
-  omitted when empty (StatusDataVersion 4 → 5).
+  unlock key**, nor back up or restore one. Upgrade byre on every
+  machine that opens such a file.
+- **`byre status --data` is version 5**, with `credential_methods` and
+  `credential_unlock_notes`.
 
 ## v1.16.0 — 2026-12-23
 

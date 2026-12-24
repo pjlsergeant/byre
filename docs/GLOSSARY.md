@@ -186,10 +186,10 @@ cascade the row wins (ADR 0057). Each is a **credential row** in
 env var) or `encrypted-file:` (arrives as a file on the session tmpfs).
 The file-local **`[credentials]` block** holds the scrypt-wrapped
 **identity** that opens that file's rows, the cleartext **recipient**
-new values encrypt to, and optionally `unlock_key`, the file's **SSH
-unlock key**; it belongs to the physical file and never merges
-through the cascade. Each file has one **passphrase** -- typed, or
-produced by its SSH unlock key -- and it opens every row in that file. Delivery is **blocking**: a declared credential is
+new values encrypt to, and optionally `unlock_key` (see **SSH unlock
+key**); it belongs to the physical file and never merges through the
+cascade. Each file has one **passphrase**, which opens every row in that
+file. Delivery is **blocking**: a declared credential is
 delivered or the launch stops (`--credentials=skip` is the one deliberate
 way without). The user-facing noun is "credentials" (`byre credentials`;
 the editor authors them on its Env screen). Distinct from the AGENT's own
@@ -203,16 +203,12 @@ row).
 
 **SSH unlock key**:
 An Ed25519 key, held in the user's SSH agent, that PRODUCES a config
-file's credentials passphrase: byre asks the agent to sign one fixed
-request with it and turns the signature into a long passphrase (ADR 0057,
-amended 2026-12-24). Same key, same passphrase, in every file that names
-it. It is not a second lock: the passphrase is still the only one, and
-pasting it at the prompt opens the file where no agent is reachable
-(`byre credentials unlock-key show` prints it for saving). The file
-NAMES its key in `unlock_key` -- a note telling byre which key to ask
-for, which byre says a file "names" because nothing checks it until an
-unlock. Meant to be a key made only for this. `--credentials=ssh-agent`
-is the launch mode that takes passphrases only from the agent.
+file's credentials passphrase from its signature over one fixed request
+(ADR 0057, amended 2026-12-24); same key, same passphrase, in every file.
+It is not a second lock: the passphrase is still the only one. A file
+**names** its key in `unlock_key` -- "names", because nothing checks the
+note until an unlock. `--credentials=ssh-agent` is the launch mode that
+takes passphrases only from the agent.
 _Avoid_: "agent key" and "`--credentials=agent`" ("agent" alone means the
 AI agent in byre); "SSH lock" or "second lock" (there is one lock);
 "SSH password" (the product's word stays "passphrase").
