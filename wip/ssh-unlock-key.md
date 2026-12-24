@@ -255,8 +255,16 @@ passphrase the one the key produces.
    under the derived passphrase and write `unlock_key`, together. The
    identity does not change, so every value row stays byte-identical. All
    agent and scrypt work happens before the file's lock is taken.
-6. Print one line naming `unlock-key show`. The passphrase is never printed
-   unasked.
+6. Print one line saying to run `unlock-key show` once and save its output
+   in a password manager, because without it there is no way in where there
+   is no agent (pasting the SSH key at a prompt does nothing). The passphrase
+   is never printed unasked.
+7. When this replaced a different key, also say: if the old key may have
+   leaked together with a copy of this file, changing the key is not enough
+   -- the identity is unchanged, so the old copy still opens with the old
+   passphrase and decrypts values added later. The remedy is the existing
+   one: change the credentials at their issuer, remove the rows and the
+   `[credentials]` block, and set them again.
 
 **`byre credentials set KEY --unlock-key <public key>`** -- the same choice
 on a file's FIRST credential, where byre would otherwise ask for a new
