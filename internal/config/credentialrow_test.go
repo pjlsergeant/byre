@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -579,6 +580,13 @@ func TestParseCredentialsBlockCarriesTheUnlockKey(t *testing.T) {
 // A malformed unlock_key STRING is a carried diagnostic, never a parse
 // error: the block still opens with its passphrase, and the verbs that
 // repair the note must be able to read the file.
+// craftedAlgorithmBlob is a base64 SSH key blob that is only an algorithm
+// name, in the wire format's length-prefixed string.
+func craftedAlgorithmBlob(algo string) string {
+	b := binary.BigEndian.AppendUint32(nil, uint32(len(algo)))
+	return base64.StdEncoding.EncodeToString(append(b, algo...))
+}
+
 func TestParseCredentialsBlockMalformedUnlockKeyIsADiagnostic(t *testing.T) {
 	wrapped, recipient := mintIdentity(t, "pw")
 	for name, note := range map[string]string{
@@ -590,6 +598,8 @@ func TestParseCredentialsBlockMalformedUnlockKeyIsADiagnostic(t *testing.T) {
 		"options":      `no-pty ` + testUnlockKey,
 		"one field":    "ssh-ed25519",
 		"wall of text": strings.Repeat("y", 500),
+		// A blob whose algorithm name is 5000 bytes: the parse error names it.
+		"crafted blob": "ssh-ed25519 " + craftedAlgorithmBlob(strings.Repeat("z", 5000)+"\x1b[2J"),
 	} {
 		raw := blockTOML(wrapped, recipient) + fmt.Sprintf("%s = %q\n", UnlockKeyField, note)
 		b, ok, err := ParseCredentialsBlock([]byte(raw))

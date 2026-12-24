@@ -469,7 +469,10 @@ func ParseCredentialsBlock(raw []byte) (CredentialsBlock, bool, error) {
 // string. The value is file text, so it is bounded and quoted (%q renders
 // any control byte visibly rather than sending it to the terminal).
 func UnlockKeyDiagnostic(raw string, err error) string {
-	return fmt.Sprintf("credentials: %s %q is not an SSH unlock key (%v)", UnlockKeyField, credentials.Echo(raw), err)
+	// The parse error can echo the key blob's bytes (an "unknown key
+	// algorithm" names whatever the blob says), so it is bounded and
+	// quoted the same way.
+	return fmt.Sprintf("credentials: %s %q is not an SSH unlock key (%q)", UnlockKeyField, credentials.Echo(raw), credentials.Echo(err.Error()))
 }
 
 // CredentialFile is the winning encrypted rows ONE physical cascade file
