@@ -852,3 +852,26 @@ func TestFirstCredentialKeyChoiceDisclosesTheWholeFile(t *testing.T) {
 		t.Fatalf("the SSH-key choice does not disclose the whole file:\n%s", v)
 	}
 }
+
+// A probe answer from an earlier opening of the page is dropped: the page
+// reopened since says what ITS probe found, not the old one.
+func TestUnlockPageDropsAStaleProbeAnswer(t *testing.T) {
+	key := testUnlockKey(t, 1)
+	admin := unlockAdmin(t, derivedFor(key))
+	admin.u.key = &key
+	admin.u.agentErr = errors.New("no SSH agent (SSH_AUTH_SOCK is not set)")
+	m := unlockModel(t, admin)
+	m.listCur = 0
+	first, staleCmd := press(t, m, keyEnter)
+	stale := staleCmd() // the first opening's probe: no agent
+	left, _ := press(t, first, keyEsc)
+	admin.u.agentErr = nil
+	left.listCur = 0
+	reopened, cmd := press(t, left, keyEnter)
+	reopened = deliver(t, reopened, cmd) // this opening's probe: an agent
+	next, _ := reopened.Update(stale)
+	got := next.(model)
+	if got.unlock.agentErr != "" || !got.unlock.agentKnown {
+		t.Fatalf("the stale probe answer was taken: agentErr=%q", got.unlock.agentErr)
+	}
+}

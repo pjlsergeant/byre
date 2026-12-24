@@ -92,7 +92,12 @@ type agentDoneMsg struct {
 }
 
 // agentProbeMsg is ProbeAgent's answer for the unlock page.
-type agentProbeMsg struct{ err error }
+// gen is the page opening it answers; a probe from a page since closed and
+// reopened is dropped, as a stale agentDoneMsg is.
+type agentProbeMsg struct {
+	gen int
+	err error
+}
 
 // agentWaitingLine is what a screen shows while the agent is asked.
 func agentWaitingLine(fingerprint string) string {
@@ -154,6 +159,9 @@ func (m model) onAgentDone(msg agentDoneMsg) model {
 }
 
 func (m model) onAgentProbe(msg agentProbeMsg) model {
+	if m.mode != modeCredUnlock || msg.gen != m.unlock.probeGen {
+		return m
+	}
 	m.unlock.agentKnown = true
 	m.unlock.agentErr = ""
 	if msg.err != nil {
@@ -222,6 +230,8 @@ type unlockPage struct {
 	// probe has not come back yet (agentKnown).
 	agentErr   string
 	agentKnown bool
+	// probeGen is the generation of this opening's agent probe.
+	probeGen int
 }
 
 func (m model) unlockActions() []unlockAction {
@@ -253,11 +263,13 @@ func (m model) openCredUnlock() (tea.Model, tea.Cmd) {
 	cur.Prompt = ""
 	cur.EchoMode = textinput.EchoPassword
 	cur.EchoCharacter = '•'
-	m.unlock = unlockPage{keyInput: key, curInput: cur}
+	m.agentGen++
+	gen := m.agentGen
+	m.unlock = unlockPage{keyInput: key, curInput: cur, probeGen: gen}
 	m.mode = modeCredUnlock
 	m.status, m.errMsg = "", ""
 	creds := m.creds
-	return m, func() tea.Msg { return agentProbeMsg{err: creds.ProbeAgent()} }
+	return m, func() tea.Msg { return agentProbeMsg{gen: gen, err: creds.ProbeAgent()} }
 }
 
 // unlockFocused is the page's live input, nil when focus is on an action.
