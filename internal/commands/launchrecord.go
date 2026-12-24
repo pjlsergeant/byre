@@ -122,14 +122,8 @@ type launchRecord struct {
 	// design does not probe the box).
 	CredentialUnlock string `toml:"credential_unlock,omitempty"`
 	// CredentialMethods is how each contributing file's passphrase was
-	// obtained, in cascade order: File is the cascade label the credential
-	// entries use as their Source, Method "passphrase" or "ssh-key", Key the
-	// fingerprint of the key that produced it (ssh-key only). Never a
-	// value. It is what the pre-lock unlock did; a note another writer
-	// changed afterwards is not reflected. A record that says "unlocked"
-	// and lacks this field was written by an older byre, which status says
-	// rather than guessing. Older readers skip the unknown field, so the
-	// record version does not move.
+	// obtained: fingerprints, never a value. Older readers skip the unknown
+	// field, so the record version does not move.
 	CredentialMethods []launchCredentialMethod `toml:"credential_methods,omitempty"`
 	Image             launchImage              `toml:"image"`
 	Network           launchNetwork            `toml:"network"`

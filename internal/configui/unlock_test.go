@@ -192,7 +192,6 @@ func (f *fakeCredAdmin) UnsetUnlockKey(base CredentialBase) (CredentialResult, e
 	return CredentialResult{File: after}, nil
 }
 
-// testUnlockKey is a fixed Ed25519 key, n picking which.
 func testUnlockKey(t *testing.T, n byte) credentials.UnlockKey {
 	t.Helper()
 	seed := bytes.Repeat([]byte{n}, ed25519.SeedSize)
@@ -231,9 +230,6 @@ func unlockModel(t *testing.T, admin *fakeCredAdmin) model {
 	return m
 }
 
-// flat is a rendered screen with its wrapping undone, so a sentence is
-// found whatever width broke it.
-// mustMode is m's mode, failing unless it is want.
 func mustMode(t *testing.T, m model, want uiMode) uiMode {
 	t.Helper()
 	if m.mode != want {
@@ -242,9 +238,10 @@ func mustMode(t *testing.T, m model, want uiMode) uiMode {
 	return m.mode
 }
 
+// flat undoes a rendered screen's wrapping, so a sentence is found whatever
+// width broke it.
 func flat(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// shows reports whether the rendered screen v carries want, wrapping aside.
 func shows(v, want string) bool { return strings.Contains(flat(v), flat(want)) }
 
 func press(t *testing.T, m model, keys ...tea.KeyMsg) (model, tea.Cmd) {
@@ -280,7 +277,6 @@ func deliver(t *testing.T, m model, cmd tea.Cmd) model {
 	return next.(model)
 }
 
-// openUnlockPage presses enter on the standing row, which leads the list.
 func openUnlockPage(t *testing.T, m model) model {
 	t.Helper()
 	m.listCur = 0
@@ -337,7 +333,6 @@ func TestUnlockRowShowsHowTheFileUnlocks(t *testing.T) {
 	}
 }
 
-// The row is a door, not a count: the tallies skip it.
 func TestUnlockRowIsNotCountedAsAVar(t *testing.T) {
 	without := credModel(t, newFakeCredAdmin(), nil)
 	with := unlockModel(t, unlockAdmin(t, "pw"))
@@ -468,8 +463,6 @@ func TestUnlockPageAsksForTheCurrentPassphraseWhenTheKeyCannotOpenTheFile(t *tes
 	}
 }
 
-// esc while the agent is asked cancels the request, closes nothing on the
-// file, and leaves the baseline alone.
 func TestEscDuringTheAgentWaitWritesNothing(t *testing.T) {
 	key := testUnlockKey(t, 1)
 	admin := unlockAdmin(t, derivedFor(key))
@@ -519,7 +512,6 @@ func TestALateAgentAnswerIsDiscarded(t *testing.T) {
 	}
 }
 
-// A write the seam refuses leaves the baseline as it was and says why.
 func TestARefusedUnlockWriteLeavesTheBaseline(t *testing.T) {
 	key := testUnlockKey(t, 1)
 	admin := unlockAdmin(t, derivedFor(key))
@@ -537,8 +529,6 @@ func TestARefusedUnlockWriteLeavesTheBaseline(t *testing.T) {
 	}
 }
 
-// A key the agent cannot derive from is refused at the paste, naming the
-// rule, and the agent is never asked.
 func TestUnlockPageRefusesANonEd25519KeyNamingTheRule(t *testing.T) {
 	admin := unlockAdmin(t, "pw")
 	page := openUnlockPage(t, unlockModel(t, admin))
@@ -552,7 +542,6 @@ func TestUnlockPageRefusesANonEd25519KeyNamingTheRule(t *testing.T) {
 	}
 }
 
-// No agent: the page says so, and the actions that need none still work.
 func TestUnlockPageSaysWhenNoAgentIsReachable(t *testing.T) {
 	key := testUnlockKey(t, 1)
 	admin := unlockAdmin(t, "pw")
@@ -585,8 +574,6 @@ func TestUnlockPageSaysWhenNoAgentIsReachable(t *testing.T) {
 	}
 }
 
-// openRekeyWaiting opens the rekey modal from the unlock page on a
-// key-locked file, leaving the agent request in flight.
 func openRekeyWaiting(t *testing.T, m model) (model, tea.Cmd) {
 	t.Helper()
 	page := openUnlockPage(t, m)
@@ -601,9 +588,6 @@ func openRekeyWaiting(t *testing.T, m model) (model, tea.Cmd) {
 	return got, cmd
 }
 
-// On a file locked to a key the rekey modal asks the agent for the current
-// passphrase, as `credentials rekey` does; the user types only the new
-// one, and the write removes the note.
 func TestRekeyOnAKeyLockedFileTakesTheCurrentPassphraseFromTheAgent(t *testing.T) {
 	key := testUnlockKey(t, 1)
 	admin := unlockAdmin(t, derivedFor(key))
@@ -687,8 +671,6 @@ func TestRekeyAgentWaitEndsWithoutWriting(t *testing.T) {
 	})
 }
 
-// ---- the first-credential choice -------------------------------------------------
-
 // With no key above, the modal opens on the passphrase as it always has;
 // the choice row switches it to an SSH key, whose check runs off the loop
 // and whose write mints the identity under the key's passphrase -- carried
@@ -745,8 +727,6 @@ func TestFirstCredentialCanBeLockedToAPastedKey(t *testing.T) {
 	}
 }
 
-// A key named by a file above is pre-selected, with its fingerprint and the
-// file it came from; Enter accepts it.
 func TestFirstCredentialOffersTheKeyAbove(t *testing.T) {
 	key := testUnlockKey(t, 3)
 	admin := newFakeCredAdmin()
@@ -768,7 +748,6 @@ func TestFirstCredentialOffersTheKeyAbove(t *testing.T) {
 	}
 }
 
-// The offer is an offer: the user can still type a passphrase.
 func TestFirstCredentialOfferCanBeDeclinedForAPassphrase(t *testing.T) {
 	key := testUnlockKey(t, 3)
 	admin := newFakeCredAdmin()
@@ -821,8 +800,6 @@ func TestEscDuringTheFirstCredentialKeyCheckWritesNothing(t *testing.T) {
 	}
 }
 
-// The SSH-key choice on a file that reaches other projects carries the
-// whole-file disclosure; the passphrase choice does not need it.
 func TestFirstCredentialKeyChoiceDisclosesTheWholeFile(t *testing.T) {
 	admin := newFakeCredAdmin()
 	admin.disclosure = "writes to layer acme"
@@ -837,8 +814,6 @@ func TestFirstCredentialKeyChoiceDisclosesTheWholeFile(t *testing.T) {
 	}
 }
 
-// A probe answer from an earlier opening of the page is dropped: the page
-// reopened since says what ITS probe found, not the old one.
 func TestUnlockPageDropsAStaleProbeAnswer(t *testing.T) {
 	key := testUnlockKey(t, 1)
 	admin := unlockAdmin(t, derivedFor(key))
@@ -860,8 +835,6 @@ func TestUnlockPageDropsAStaleProbeAnswer(t *testing.T) {
 	}
 }
 
-// The agent's comment is text from outside byre: neither the unlock page
-// nor the rekey modal sends its escape bytes to the terminal.
 func TestAgentCommentIsEscapedOnTheUnlockPageAndRekeyModal(t *testing.T) {
 	const evil = "a\x1b[31mb\x1b]0;x\x07c"
 	clean := func(name, v string) {

@@ -1,9 +1,5 @@
 package configui
 
-// How a file's credentials unlock, on the Env screen: the standing row at
-// the top of the list, the unlock page behind it (modeCredUnlock), and the
-// SSH agent requests both the page and the first-credential modal make.
-//
 // Agent work never runs on the update loop. A signature can wait a minute
 // for a human to approve it in a password manager, and a handler blocked
 // that long would leave esc unread. So each request is a tea.Cmd whose
@@ -29,9 +25,6 @@ import (
 	"github.com/pjlsergeant/byre/internal/packages"
 )
 
-// The standing row's words: UnlockRowPassphrase and UnlockRowKeyPrefix for
-// the two healthy states, and UnlockRowPrefix before the file's own
-// diagnostic in the third.
 const (
 	UnlockRowPrefix     = "Unlock: "
 	UnlockRowPassphrase = UnlockRowPrefix + "passphrase"
@@ -64,7 +57,6 @@ func (m model) unlockRow() (listRow, bool) {
 
 // ---- agent requests ----------------------------------------------------------
 
-// agentPurpose is which screen an agent request answers.
 type agentPurpose int
 
 const (
@@ -73,7 +65,6 @@ const (
 	agentForRekey                     // the rekey modal's current passphrase
 )
 
-// agentWait is the request in flight.
 type agentWait struct {
 	gen     int
 	cancel  context.CancelFunc
@@ -91,20 +82,17 @@ type agentDoneMsg struct {
 	err     error
 }
 
-// agentProbeMsg is ProbeAgent's answer for the unlock page.
-// gen is the page opening it answers; a probe from a page since closed and
-// reopened is dropped, as a stale agentDoneMsg is.
+// agentProbeMsg's gen is the page opening it answers; a probe from a page
+// since closed and reopened is dropped, as a stale agentDoneMsg is.
 type agentProbeMsg struct {
 	gen int
 	err error
 }
 
-// agentWaitingLine is what a screen shows while the agent is asked.
 func agentWaitingLine(fingerprint string) string {
 	return "waiting for your SSH agent to approve (key " + fingerprint + ") — esc cancels; nothing is written until both signatures are in"
 }
 
-// UnlockCancelledNote is what a cancelled agent wait leaves on screen.
 const UnlockCancelledNote = "cancelled — nothing was written"
 
 // startAgent sends one request off the update loop. The context's cancel is
@@ -170,7 +158,6 @@ func (m model) onAgentProbe(msg agentProbeMsg) model {
 	return m
 }
 
-// showCommand is `byre credentials unlock-key show`, spelled for this file.
 func (m model) showCommand() string {
 	return config.CredentialRepair(m.credentialFile(), "unlock-key show")
 }
@@ -196,7 +183,6 @@ const (
 	unlockDone                           // the write landed; the save instruction is up
 )
 
-// unlockAction is one row of the page.
 type unlockAction int
 
 const (
@@ -219,8 +205,7 @@ type unlockPage struct {
 	// probe has not come back yet (agentKnown).
 	agentErr   string
 	agentKnown bool
-	// probeGen is the generation of this opening's agent probe.
-	probeGen int
+	probeGen   int
 }
 
 func (m model) unlockActions() []unlockAction {
@@ -261,7 +246,6 @@ func (m model) openCredUnlock() (tea.Model, tea.Cmd) {
 	return m, func() tea.Msg { return agentProbeMsg{gen: gen, err: creds.ProbeAgent()} }
 }
 
-// unlockFocused is the page's live input, nil when focus is on an action.
 func (m *model) unlockFocused() *textinput.Model {
 	switch {
 	case m.unlock.stage == unlockNeedCurrent:
@@ -371,9 +355,7 @@ func (m model) updateCredUnlock(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// onUnlockPlan is the page's agent answer: a refusal to show, a key
-// already in force, a plan that needs the file's current passphrase, or a
-// plan ready to write -- which it then is, not cancellable.
+// onUnlockPlan: a plan ready to write is written at once, not cancellable.
 func (m model) onUnlockPlan(msg agentDoneMsg) model {
 	if msg.err != nil {
 		m.unlock.err = msg.err.Error()
@@ -426,8 +408,6 @@ func (m model) writeUnlockKey(p UnlockKeyPlan, current string) model {
 	return m
 }
 
-// removeUnlockKey removes the note: no agent, no passphrase, and the
-// passphrase it named still opens the file.
 func (m model) removeUnlockKey() model {
 	res, err := m.creds.UnsetUnlockKey(m.credentialBase())
 	if err != nil {
@@ -443,8 +423,7 @@ func (m model) removeUnlockKey() model {
 	return m
 }
 
-// UnlockShowNote is the page's standing line about the passphrase it never
-// shows. show is the command spelled for this file.
+// UnlockShowNote is the page's line about the passphrase it never shows.
 func UnlockShowNote(show string) string {
 	return "The passphrase is never shown here — `" + show + "` prints it, for saving in a password manager."
 }
@@ -558,13 +537,11 @@ func keyInputWidth(termWidth int, label string) int {
 
 // ---- the first-credential modal's SSH-key choice -------------------------------
 
-// offeredUnlockKey is the key a file above this one names.
 type offeredUnlockKey struct {
 	key  credentials.UnlockKey
 	from string
 }
 
-// credPassFocused is the modal's live input, nil on the choice row.
 func (m *model) credPassFocused() *textinput.Model {
 	switch {
 	case m.credPassDone != "" || m.credPassOnChoice:
@@ -584,7 +561,6 @@ func (m model) credPassStops() int {
 	return 3
 }
 
-// credPassStop is where focus is in credPassStops' order.
 func (m model) credPassStop() int {
 	switch {
 	case m.credPassOnChoice:
@@ -595,7 +571,6 @@ func (m model) credPassStop() int {
 	return 1 + m.credPassFocus
 }
 
-// focusCredPassStop moves focus to stop i of credPassStops' order.
 func (m model) focusCredPassStop(i int) model {
 	if in := m.credPassFocused(); in != nil {
 		in.Blur()
@@ -610,7 +585,6 @@ func (m model) focusCredPassStop(i int) model {
 	return m
 }
 
-// submitCredPassKey starts the key check behind the modal's SSH-key choice.
 func (m model) submitCredPassKey() (tea.Model, tea.Cmd) {
 	key, err := credentials.ParsePastedUnlockKey([]string{m.credPassKeyInput.Value()})
 	if err != nil {
@@ -626,10 +600,8 @@ func (m model) submitCredPassKey() (tea.Model, tea.Cmd) {
 	return m.startAgent(agentForMint, key)
 }
 
-// onMintKeyChecked is the modal's agent answer: a refusal stays in the
-// modal (a typed passphrase still works), a checked key is written --
-// minted under the passphrase it produced -- and then the modal says to
-// save that passphrase.
+// onMintKeyChecked: a refusal stays in the modal, where a typed passphrase
+// still works.
 func (m model) onMintKeyChecked(msg agentDoneMsg) model {
 	if msg.err != nil {
 		m.credPassErr = msg.err.Error()

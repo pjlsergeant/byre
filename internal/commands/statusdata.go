@@ -102,9 +102,7 @@ type statusData struct {
 	// probe the box. Values never appear anywhere in this document.
 	Credentials      []statusDataCredential `json:"credentials,omitempty"`
 	CredentialUnlock string                 `json:"credential_unlock,omitempty"`
-	// CredentialMethods is the running box's launch-time record of how each
-	// file's passphrase was obtained; CredentialUnlockNotes is what each
-	// cascade file with a block says today. Fingerprints, never a value.
+	// Fingerprints, never a value.
 	CredentialMethods     []launchCredentialMethod `json:"credential_methods,omitempty"`
 	CredentialUnlockNotes []credentialUnlockNote   `json:"credential_unlock_notes,omitempty"`
 	// CredentialError is why the rows could not be read at all. Emitted for

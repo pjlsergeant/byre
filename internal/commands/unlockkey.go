@@ -1,15 +1,8 @@
 package commands
 
-// SSH unlock keys: a config file's credentials passphrase produced by an SSH
-// agent instead of typed. The file keeps ONE lock, its passphrase; what is
-// new is a way to obtain it -- the agent signs a fixed request with the key
-// the file's unlock_key names, and the signature becomes the passphrase
-// (internal/credentials owns that derivation). unlock_key is a note, not a
-// lock: the passphrase it yields either opens the identity or does not.
-//
-// This file holds the agent session every surface shares (launch, the
-// unlock-key verbs, rekey), the note edit that rides the identity write, and
-// the `byre credentials unlock-key` verbs.
+// A file keeps ONE lock, its passphrase; an SSH unlock key is a way to
+// obtain it. unlock_key is a note, not a lock: the passphrase the key yields
+// either opens the identity or does not.
 
 import (
 	"bytes"
@@ -115,7 +108,6 @@ func (a *agentSession) close() {
 	}
 }
 
-// holds reports whether the agent listed key, with the agent's comment.
 func (a *agentSession) holds(key credentials.UnlockKey) (comment string, ok bool) {
 	want := key.PublicKey().Marshal()
 	for _, k := range a.keys {
@@ -126,7 +118,6 @@ func (a *agentSession) holds(key credentials.UnlockKey) (comment string, ok bool
 	return "", false
 }
 
-// agentOutcome is what one signature request came to.
 type agentOutcome int
 
 const (
@@ -155,7 +146,6 @@ func (a *agentSession) sign(key credentials.UnlockKey, deadline time.Time) (*ssh
 	return sig, agentSigned, nil
 }
 
-// passphrase asks for one signature and derives the passphrase from it.
 func (a *agentSession) passphrase(key credentials.UnlockKey, deadline time.Time) (string, agentOutcome, error) {
 	sig, out, err := a.sign(key, deadline)
 	if err != nil {
@@ -213,8 +203,6 @@ func unlockKeyRepair(file string) string {
 	return fmt.Sprintf("%s, or %s", config.CredentialRepair(file, "unlock-key unset"), config.CredentialRepair(file, "unlock-key set '<public key>'"))
 }
 
-// unlockKeyDiagnosticLine is a malformed note's carried diagnostic with its
-// repair.
 func unlockKeyDiagnosticLine(file, diag string) string {
 	return diag + " — repair: " + unlockKeyRepair(file)
 }
@@ -269,7 +257,6 @@ func checkUnlockKey(s Streams, sess *agentSession, key credentials.UnlockKey) (s
 // whose signatures differ: such a key cannot produce a passphrase.
 const UnlockKeyNotRepeatable = "a key that does not sign the same way every time cannot produce a passphrase"
 
-// agentFailure names a failed signature request.
 func agentFailure(key credentials.UnlockKey, out agentOutcome, err error) error {
 	switch out {
 	case agentTimedOut:
@@ -280,16 +267,12 @@ func agentFailure(key credentials.UnlockKey, out agentOutcome, err error) error 
 	return fmt.Errorf("the SSH agent refused to sign with key %s (%v)", key.Fingerprint(), err)
 }
 
-// agentVerbFailure is a failed signature at a writing verb: nothing is
-// written.
 func agentVerbFailure(key credentials.UnlockKey, out agentOutcome, err error) error {
 	return fmt.Errorf("%w — nothing was written", agentFailure(key, out, err))
 }
 
-// CredentialsUnlockKeySet implements `byre credentials unlock-key set <public
-// key>`: make the file's passphrase the one the key produces, and record the
-// key in the file so byre knows which to ask. The identity does not change,
-// so every value row stays byte-identical.
+// CredentialsUnlockKeySet implements `byre credentials unlock-key set`. The
+// identity does not change, so every value row stays byte-identical.
 func CredentialsUnlockKeySet(s Streams, projectDir string, keyArgs []string, global bool, layer string) error {
 	key, err := credentials.ParsePastedUnlockKey(keyArgs)
 	if err != nil {
@@ -362,18 +345,12 @@ type checkedUnlockKey struct {
 
 func (c *checkedUnlockKey) Fingerprint() string { return c.key.Fingerprint() }
 
-// Comment is the agent's comment for the key, bounded and terminal-escaped:
-// whoever added the key to the agent wrote it.
 func (c *checkedUnlockKey) Comment() string { return outsideText(c.comment) }
 
-// mint is a new identity under the passphrase the key produces: the
-// first-credential path with an SSH unlock key.
 func (c *checkedUnlockKey) mint() ([]byte, string, error) {
 	return credentials.NewIdentity(c.passphrase)
 }
 
-// checkUnlockKeyFor is checkUnlockKey keeping what a later write needs: the
-// key, the agent's comment and the derived passphrase.
 func checkUnlockKeyFor(s Streams, sess *agentSession, key credentials.UnlockKey) (*checkedUnlockKey, error) {
 	pw, err := checkUnlockKey(s, sess, key)
 	if err != nil {
@@ -405,8 +382,6 @@ func (p *unlockKeySetPlan) InForce() bool      { return p.inForce }
 func (p *unlockKeySetPlan) NeedsCurrent() bool { return !p.inForce && p.id == nil }
 func (p *unlockKeySetPlan) Notes() []string    { return p.notes }
 
-// Replaced is the fingerprint of a DIFFERENT key the file names now, which
-// this write replaces; "" when there is none.
 func (p *unlockKeySetPlan) Replaced() string {
 	if p.f.block.HasUnlockKey && !p.f.block.UnlockKey.Equal(p.key) {
 		return p.f.block.UnlockKey.Fingerprint()
@@ -477,8 +452,6 @@ func planUnlockKeySet(s Streams, sess *agentSession, t credTarget, f credFile, k
 	return p, nil
 }
 
-// openWith opens the plan's identity with the file's typed current
-// passphrase.
 func (p *unlockKeySetPlan) openWith(t credTarget, current string) error {
 	id, err := credentials.UnwrapIdentity(p.f.block.Identity, current)
 	if err != nil {
@@ -835,10 +808,8 @@ func unlockKeyAbove(t credTarget) (credentials.UnlockKey, string, bool) {
 	return credentials.UnlockKey{}, "", false
 }
 
-// mintUnlockKeyIdentity is the first-credential path with an SSH unlock key:
-// the identity is minted under the passphrase the key produces, after the
-// same check unlock-key set makes. Returns the wrapped identity and its
-// recipient.
+// mintUnlockKeyIdentity mints a first identity under the passphrase key
+// produces, after the same check unlock-key set makes.
 func mintUnlockKeyIdentity(s Streams, t credTarget, key credentials.UnlockKey) ([]byte, string, error) {
 	fmt.Fprintf(s.Err, "byre: %s\n", credentials.DedicatedKeySentence)
 	// The value disclosure already printed speaks of one value; a key

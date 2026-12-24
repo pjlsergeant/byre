@@ -1,11 +1,8 @@
 package commands
 
-// The editor's half of the SSH unlock key: credentialAdmin's unlock methods.
-// Each rides the function the matching verb uses -- checkUnlockKeyFor,
-// planUnlockKeySet, writeUnlockKeySet, writeUnlockKeyUnset -- held to the
-// editor's drift baseline exactly as Set and Rekey are. What differs is
-// only where the agent work runs: off the editor's update loop, ended by a
-// context the editor's page owns.
+// Each unlock method rides the function its verb uses, held to the editor's
+// drift baseline as Set and Rekey are; only the agent work differs, running
+// off the update loop and ended by a context the editor's page owns.
 
 import (
 	"context"
