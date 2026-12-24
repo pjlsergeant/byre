@@ -225,12 +225,15 @@ func unlockKeyDiagnosticLine(file, diag string) string {
 func unlockKeyWholeFileDisclosure(t credTarget) string {
 	switch {
 	case t.file == "default":
-		return fmt.Sprintf("this changes how the whole global config (%s) unlocks — every project on this machine takes its credentials", t.path)
+		return fmt.Sprintf("%s global config (%s) unlocks — every project on this machine takes its credentials", UnlockKeyWholeFile, t.path)
 	case t.file != "project":
-		return fmt.Sprintf("this changes how the whole %s (%s) unlocks, for every project extending it", t.label, t.path)
+		return fmt.Sprintf("%s %s (%s) unlocks, for every project extending it", UnlockKeyWholeFile, t.label, t.path)
 	}
 	return ""
 }
+
+// UnlockKeyWholeFile is the stable fragment of that warning.
+const UnlockKeyWholeFile = "this changes how the whole"
 
 // checkUnlockKey is the check every write that locks a file to a key makes
 // first: the agent holds it, it signs the same way twice, and the signature
@@ -814,6 +817,11 @@ func unlockKeyAbove(t credTarget) (credentials.UnlockKey, string, bool) {
 // recipient.
 func mintUnlockKeyIdentity(s Streams, t credTarget, key credentials.UnlockKey) ([]byte, string, error) {
 	fmt.Fprintf(s.Err, "byre: %s\n", credentials.DedicatedKeySentence)
+	// The value disclosure already printed speaks of one value; a key
+	// chosen here decides how every credential this file will hold opens.
+	if d := unlockKeyWholeFileDisclosure(t); d != "" {
+		dataf(s.Err, "byre: %s\n", d)
+	}
 	sess, err := openAgentSession()
 	if err != nil {
 		return nil, "", fmt.Errorf("%v — nothing was written", err)

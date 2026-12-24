@@ -730,6 +730,11 @@ func (m model) viewCredPass() string {
 		for _, l := range wrapTo("⚠ "+credentials.DedicatedKeySentence, m.width) {
 			b.WriteString(warnStyle.Render(l) + "\n")
 		}
+		if d := m.creds.UnlockDisclosure(); d != "" {
+			for _, l := range wrapTo("⚠ "+packages.EscapeTerminal(d), m.width) {
+				b.WriteString(warnStyle.Render(l) + "\n")
+			}
+		}
 		if a := m.credPassAbove; a != nil {
 			for _, l := range wrapTo("  offered: SSH key "+a.key.Fingerprint()+" from "+packages.EscapeTerminal(a.from), m.width) {
 				b.WriteString(dimStyle.Render(l) + "\n")

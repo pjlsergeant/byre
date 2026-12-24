@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 
 	"github.com/pjlsergeant/byre/internal/config"
+	"github.com/pjlsergeant/byre/internal/hostopen"
 	"github.com/pjlsergeant/byre/internal/tomldoc"
 )
 
@@ -226,6 +228,42 @@ func TestStatusLaunchCredentialFactsWithoutCurrentRows(t *testing.T) {
 			}
 			if page := strings.Join(rows, "\n"); !strings.Contains(page, tc.want) {
 				t.Fatalf("status missing %q:\n%s", tc.want, b.String())
+			}
+		})
+	}
+}
+
+// Locking a layer's or the global file's FIRST credential to a key says it
+// decides how the whole file opens, beside the value disclosure.
+func TestFirstCredentialLockedToAKeyDisclosesTheWholeFile(t *testing.T) {
+	_, proj := testPaths(t)
+	home := mustHome(t)
+	if err := hostopen.PlainMkdirAll(filepath.Dir(config.LayerPath(home, "acme")), 0o755, hostopen.TestHarness); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.AtomicWrite(config.LayerPath(home, "acme"), "# acme\n"); err != nil {
+		t.Fatal(err)
+	}
+	priv, key := unlockTestKey(t, 1)
+	agentSeam(t, newTestAgent(t, "", priv))
+	for name, tc := range map[string]struct {
+		global bool
+		layer  string
+		want   []string
+	}{
+		"global": {true, "", []string{GlobalWriteEveryProject, UnlockKeyWholeFile + " global config"}},
+		"layer":  {false, "acme", []string{"writes to layer acme", UnlockKeyWholeFile + " layer acme"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			passphraseSeam(t, "v")
+			var errBuf bytes.Buffer
+			if err := CredentialsSetWithUnlockKey(ttyStreams(&errBuf), proj, "K", false, tc.global, tc.layer, key.String()); err != nil {
+				t.Fatalf("%v\n%s", err, errBuf.String())
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(errBuf.String(), w) {
+					t.Errorf("output missing %q:\n%s", w, errBuf.String())
+				}
 			}
 		})
 	}

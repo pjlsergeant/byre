@@ -836,3 +836,19 @@ func TestEscDuringTheFirstCredentialKeyCheckWritesNothing(t *testing.T) {
 		t.Fatalf("mode=%v err=%q sets=%d, want the refusal in the modal", refused.mode, refused.credPassErr, admin.sets)
 	}
 }
+
+// The SSH-key choice on a file that reaches other projects carries the
+// whole-file disclosure; the passphrase choice does not need it.
+func TestFirstCredentialKeyChoiceDisclosesTheWholeFile(t *testing.T) {
+	admin := newFakeCredAdmin()
+	admin.disclosure = "writes to layer acme"
+	m := credModel(t, admin, nil)
+	m = addCredential(m, credKindEnv, "STRIPE_KEY", "sk-live-1").commitItem()
+	if v := m.viewCredPass(); shows(v, "this changes how the whole file unlocks") {
+		t.Fatalf("the passphrase choice shows the key's disclosure:\n%s", v)
+	}
+	m, _ = press(t, m, keyUp, keyRight)
+	if v := m.viewCredPass(); !shows(v, "this changes how the whole file unlocks") {
+		t.Fatalf("the SSH-key choice does not disclose the whole file:\n%s", v)
+	}
+}
