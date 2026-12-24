@@ -57,9 +57,9 @@ happens to be askable through an SSH agent.
    prints the derived passphrase, for saving in a password manager. That is
    the way in where there is no agent (the phone).
 7. **[PETE] No terminal still stops**, unless the new mode
-   `--credentials=agent` is passed. `--credentials=stdin` and `skip` never
-   contact the agent. (OPEN: the mode's name. "agent" means the AI agent
-   everywhere else in byre; `ssh-agent` would not collide.)
+   `--credentials=ssh-agent` is passed. `--credentials=stdin` and `skip` never
+   contact the agent. The mode is `ssh-agent`, not `agent`: "agent" means
+   the AI agent everywhere else in byre.
 8. **[PETE] The editor shows how a file unlocks, prominently**: a standing
    row on the Env screen and a page behind it.
 9. **[PETE] Built into byre.** No external age plugin. The idea is the one in
@@ -119,7 +119,7 @@ unlock_key = "ssh-ed25519 AAAAC3..."   # which key produces the passphrase
   - `config.Parse` and `backup --no-credentials`: unaffected.
   The remedy is upgrading. The one that matters: a backup taken once a file
   names a key needs this byre or newer to restore. Stated on the security
-  page and in CHANGES. Accepted [CALL].
+  page and in CHANGES. Accepted [PETE].
 - **Editor-coverage guard.** The tests that hold every config key to a
   reachable editor row walk `config.Config` [CODE:
   `TestEveryConfigKeyHasAReachableRow`], which the `[credentials]` block is
@@ -246,8 +246,8 @@ Modes:
   passphrase attempts.
 - `--credentials=ask` with no terminal: stops as today, before any agent
   contact [PETE]. Where a contributing file names a key, the message also
-  names `--credentials=agent`.
-- `--credentials=agent` (new) [PETE]: the agent pass only, terminal or not.
+  names `--credentials=ssh-agent`.
+- `--credentials=ssh-agent` (new) [PETE]: the agent pass only, terminal or not.
   Anything still locked afterwards stops the launch, naming the files and
   the other modes; if no contributing file names a key, it stops saying
   that, without contacting the agent. It reads nothing from stdin.
@@ -383,6 +383,16 @@ prompt, as in step 5; and choosing a new typed passphrase removes
 `unlock_key` in the same write and says so (even if the text typed is the
 derived passphrase: typed means byre stops asking the agent).
 
+**`byre credentials unlock-key where [<public key>]`** [PETE] -- list every
+config file on this machine that names a key: the global file, every layer
+[CODE: `config.ListLayers`] and every stored project's config [CODE:
+`knownProjectIDs`]. One line each: the file's label and path, and the key's
+fingerprint; with a public key given, only the files naming that key. It
+reads only, asks the agent nothing, and takes no `--global`/`--layer`. A
+file whose block does not parse, or whose note is malformed, is listed with
+that said, never skipped: after a leak a file byre could not read is one the
+user must look at. Templates are included where they carry a block.
+
 **`byre credentials list`** adds one stderr line per cascade file that has a
 block, contributing a row or not: `unlock: passphrase`, `unlock: names SSH
 key SHA256:...`, or the diagnostic. "Names", because the note is not checked
@@ -433,15 +443,18 @@ are [CODE].
   field of `CredentialWrite`, not in `Passphrase`: the seam reads a non-empty
   `Passphrase` as "a passphrase was chosen" [CODE: `credentialAdmin.Set`].
   After the write the modal gives the `unlock-key show` instruction (step 7).
-- **Suggesting a key (OPEN).** Decision 4 says a login key must never be one
-  keystroke from chosen. A project config can be written by its own box
-  under `--self-edit` [CODE: `projectCredTarget`], so a key named there must
-  never be pre-filled. Proposed: suggest only a key named by the global file
-  or a layer (the box cannot write those), shown as its fingerprint and file
-  with one key to accept; if they name different keys, suggest none. The
-  layer and global editors have no project cascade, so they suggest nothing.
-  The command line prints the same suggestion as one line before the
-  new-passphrase prompt.
+- **Offering a key [PETE].** Where a file ABOVE this one names a key, byre
+  offers that key. "Above" is the files that apply before it: for a project
+  config, the global file and the layers and templates it uses; for a layer,
+  the global file. None of those can be written from inside a box, whereas a
+  project config can be under `--self-edit` [CODE: `projectCredTarget`], so a
+  key named only in the file itself (or below it) is never offered and a box
+  cannot plant one. Several above naming different keys: the nearest. It is
+  an offer: the SSH-key choice is pre-selected, showing the fingerprint and
+  the file it came from, and Enter accepts; the user can type a passphrase
+  or paste another key. The command line asks `use SSH unlock key SHA256:...
+  from <file>? [Y/n]` before the new-passphrase prompt (terminal only;
+  without one, `--unlock-key` must be given).
 - **Agent work runs off the update loop**, as commands whose results come
   back as messages, with a cancel the page owns: the existing seam is called
   synchronously from the update handler [CODE], which would leave `esc`
@@ -473,10 +486,7 @@ the three editors (project, layer, global) shows its own file.
   obtains it once can open every file whose passphrase came from that key,
   on any machine, including files made later, until each is rekeyed to a
   different passphrase. After a suspected leak: make a new key and
-  `unlock-key set` each file to it (byre has no list of every file on a
-  machine that names a key: the global file, each layer and each project are
-  checked one at a time with `byre credentials list` -- see "Not in this
-  cut"); and for any file a copy of which may have been taken,
+  `unlock-key set` each file to it (`unlock-key where` lists them); and for any file a copy of which may have been taken,
   the existing remedy -- change the credentials at whoever issued them, take
   the rows out, delete the whole `[credentials]` block, and set the values
   again, which mints a new identity. The block outlives its last row by
@@ -508,7 +518,7 @@ the three editors (project, layer, global) shows its own file.
   the practical reason for a dedicated key: a prompt for it can only mean
   this.
 - **A launch with no terminal** still stops (ADR 0057, 2026-12-20), with one
-  more deliberate way through, `--credentials=agent`. With that flag and a
+  more deliberate way through, `--credentials=ssh-agent`. With that flag and a
   silent agent, credentials are delivered with no human act.
 - **Forwarded agents.** A machine the agent is forwarded to can request the
   signature. On the machine running byre that is the point; on any other it
@@ -552,7 +562,8 @@ passphrase for good, so an approval for this key should never be routine."
 - Windows named-pipe agents. Unix socket only; elsewhere byre says no agent
   is reachable and prompts.
 - Showing the passphrase inside the editor.
-- A command listing every file on the machine that names a given key.
+- Switching every file from one key to another in one command. `unlock-key
+  where` finds them; each is switched on its own, so each change is seen.
 - A keystroke that abandons the agent wait and goes straight to the prompt.
 
 ## Tests
@@ -568,8 +579,9 @@ passphrase for good, so an approval for this key should never be routine."
 - A fake agent that never answers, with the bounds shortened through a test
   seam: the 2s and 60s bounds at launch (a timeout ends the pass) and at
   `unlock-key set`; a cancel followed by a late answer writes nothing.
-- Modes: `ask` with no terminal makes no agent contact and names `agent`;
-  `agent` with everything opened launches with no terminal; `agent` with a
+- Modes: `ask` with no terminal makes no agent contact and names
+  `ssh-agent`; `ssh-agent` with everything opened launches with no terminal;
+  `ssh-agent` with a
   file still locked stops; `stdin` and `skip` never contact the agent.
 - `unlock-key set` leaves every value row byte-identical and writes
   `unlock_key` in the same write; replacing a key takes the current
@@ -586,11 +598,15 @@ passphrase for good, so an approval for this key should never be routine."
 - A key's passphrase is not tried on a file that names another key or none;
   a key no locked file names is not asked for; the pass stops at 60s total.
 - A corrupt identity stops the launch with its own message in `ask` and
-  `agent` modes.
+  `ssh-agent` modes.
 - A template file naming a key: launch works; repair text is the template's.
 - `set KEY --unlock-key` keeps the orphan-rows warning and gives the save
   instruction.
 - The block's keys are covered by the editor-coverage arm.
+- The offer: a key named above is offered; one named only in the project
+  file is not; the nearest above wins.
+- `unlock-key where` over a store with a global file, two layers and two
+  projects, one of them unparseable; filtered by key.
 - An escape sequence in the socket path.
 - The launch record with files opened by different methods, and an old
   record without the field; `status --data` at its new version.
@@ -601,7 +617,7 @@ passphrase for good, so an approval for this key should never be routine."
 - The editor: `esc` during the signatures writes nothing; a write in flight
   re-baselines. TUI: the Env row in each state, the unlock page, the
   first-credential choice.
-- Gated (`BYRE_DOCKER_TESTS=1`): `--credentials=agent` with no terminal and a
+- Gated (`BYRE_DOCKER_TESTS=1`): `--credentials=ssh-agent` with no terminal and a
   real `ssh-agent` delivers a credential into the box.
 - Field checks before release, none of which this box can run: the forwarded
   1Password case confirmed on its own; what 1Password's prompt says and
@@ -625,9 +641,10 @@ QA-PLAYBOOK journey; CHANGES.md; remove the TODO.md entry.
 1. `internal/credentials`: the derivation and the byte-contract test.
 2. `internal/config`: `unlock_key` in the block, with the carried
    diagnostic.
-3. `unlock-key set|unset|show`, `set --unlock-key`, the `rekey` changes, the
-   `list` lines, the preset review line.
-4. Launch: the agent pass, `--credentials=agent`, the launch record field,
+3. `unlock-key set|unset|show|where`, `set --unlock-key` and the offer of a
+   key from above, the `rekey` changes, the `list` lines, the preset review
+   line.
+4. Launch: the agent pass, `--credentials=ssh-agent`, the launch record field,
    status.
 5. Editor: the seam methods, the Env row, the unlock page, the
    first-credential choice.
