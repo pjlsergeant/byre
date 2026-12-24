@@ -602,3 +602,30 @@ func TestCredentialsUnlockKeyUsageErrors(t *testing.T) {
 		t.Fatalf("a usage error must touch no file (home entries %v, err %v)", entries, err)
 	}
 }
+
+// --credentials=ssh-agent reaches develop and worktree through the cobra
+// wire as the mode itself, not as a refusal or another mode.
+func TestCredentialsSSHAgentReachesDevelopAndWorktree(t *testing.T) {
+	var got []commands.CredentialMode
+	a := recorderApp(map[string]string{})
+	a.develop = func(_ commands.Streams, _, _, _ string, _ *bool, _ bool, m commands.CredentialMode) error {
+		got = append(got, m)
+		return nil
+	}
+	a.worktree = func(_ commands.Streams, _, _, _, _ string, _ bool, m commands.CredentialMode) error {
+		got = append(got, m)
+		return nil
+	}
+	for _, argv := range [][]string{
+		{"develop", "--credentials=ssh-agent"},
+		{"worktree", "feat", "--credentials=ssh-agent"},
+	} {
+		s, _ := testStreams()
+		if err := run(a, argv, "/proj", s); err != nil {
+			t.Fatalf("%v: %v", argv, err)
+		}
+	}
+	if len(got) != 2 || got[0] != commands.CredentialSSHAgent || got[1] != commands.CredentialSSHAgent {
+		t.Fatalf("modes reaching develop/worktree = %v, want ssh-agent twice", got)
+	}
+}

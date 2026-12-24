@@ -744,13 +744,13 @@ func TestCredStreamFraming(t *testing.T) {
 }
 
 func TestParseCredentialMode(t *testing.T) {
-	for in, want := range map[string]CredentialMode{"": CredentialAsk, "ask": CredentialAsk, "skip": CredentialSkip, "stdin": CredentialStdin} {
+	for in, want := range map[string]CredentialMode{"": CredentialAsk, "ask": CredentialAsk, "skip": CredentialSkip, "stdin": CredentialStdin, "ssh-agent": CredentialSSHAgent} {
 		got, err := ParseCredentialMode(in)
 		if err != nil || got != want {
 			t.Fatalf("ParseCredentialMode(%q) = %q, %v", in, got, err)
 		}
 	}
-	if _, err := ParseCredentialMode("maybe"); err == nil || !strings.Contains(err.Error(), "want ask|skip|stdin") ||
+	if _, err := ParseCredentialMode("maybe"); err == nil || !strings.Contains(err.Error(), "want "+CredentialModeList) ||
 		!strings.Contains(err.Error(), "maybe") {
 		t.Fatalf("want a refusal naming the rule and the value: %v", err)
 	}
