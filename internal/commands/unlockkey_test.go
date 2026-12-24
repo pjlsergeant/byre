@@ -21,7 +21,6 @@ import (
 	"github.com/pjlsergeant/byre/internal/config"
 	"github.com/pjlsergeant/byre/internal/credentials"
 	"github.com/pjlsergeant/byre/internal/hostopen"
-	"github.com/pjlsergeant/byre/internal/packages"
 	"github.com/pjlsergeant/byre/internal/tomldoc"
 )
 
@@ -872,38 +871,6 @@ func TestPresetApplyYesRefusesAnUnlockKeyChange(t *testing.T) {
 	assertPresetApplyYesCredentialRefusal(t, presetCredentialRefusalCase{
 		"unlock key appearing", preset, store, "makes the file's credentials unlock with SSH key",
 	})
-}
-
-// Templates the catalog cannot load are still files on this machine: each
-// is an entry, and so is a catalog that does not load at all.
-func TestUnlockKeyWhereListsTemplatesTheCatalogCannotLoad(t *testing.T) {
-	testPaths(t)
-	home := mustHome(t)
-	bad := filepath.Join(home, "templates", "broken", "template.config")
-	if err := hostopen.PlainMkdirAll(filepath.Dir(bad), 0o755, hostopen.TestHarness); err != nil {
-		t.Fatal(err)
-	}
-	if err := config.AtomicWrite(bad, "[credentials\nnot toml"); err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	if err := CredentialsUnlockKeyWhere(Streams{Out: &out, Err: &bytes.Buffer{}}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := out.String(); !strings.Contains(got, "template broken\t"+bad) || !strings.Contains(got, "the catalog cannot load it") {
-		t.Fatalf("an unloadable template is not listed:\n%s", got)
-	}
-
-	old := whereCatalog
-	t.Cleanup(func() { whereCatalog = old })
-	whereCatalog = func(string) (*packages.Catalog, error) { return nil, errors.New("index unreadable") }
-	out.Reset()
-	if err := CredentialsUnlockKeyWhere(Streams{Out: &out, Err: &bytes.Buffer{}}, nil); err != nil {
-		t.Fatal(err)
-	}
-	if got := out.String(); !strings.Contains(got, "templates\t") || !strings.Contains(got, "the package catalog did not load") || !strings.Contains(got, "index unreadable") {
-		t.Fatalf("a catalog failure is not an entry:\n%s", got)
-	}
 }
 
 // echoingWriter fails with an error that embeds the first 10 bytes it was

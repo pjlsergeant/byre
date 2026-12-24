@@ -582,9 +582,6 @@ type unlockKeyHolder struct {
 	label, path string
 	raw         []byte
 	readErr     error
-	// problem is a catalog problem with a file that was still read: it is
-	// said beside whatever the block names.
-	problem string
 }
 
 // CredentialsUnlockKeyWhere implements `byre credentials unlock-key where
@@ -606,32 +603,28 @@ func CredentialsUnlockKeyWhere(s Streams, keyArgs []string) error {
 	if err != nil {
 		return err
 	}
+	holders, err := unlockKeyHolders(home)
+	if err != nil {
+		return err
+	}
 	listed := 0
-	for _, h := range unlockKeyHolders(home) {
+	for _, h := range holders {
 		if h.readErr != nil {
 			dataf(s.Out, "%s\t%s\tcould not inspect: %v\n", h.label, h.path, h.readErr)
 			listed++
 			continue
 		}
-		also := ""
-		if h.problem != "" {
-			also = "; " + h.problem
-		}
 		b, has, err := config.ParseCredentialsBlock(h.raw)
 		switch {
 		case err != nil:
-			dataf(s.Out, "%s\t%s\tcannot read its [credentials] block: %v%s\n", h.label, h.path, err, also)
+			dataf(s.Out, "%s\t%s\tcannot read its [credentials] block: %v\n", h.label, h.path, err)
 			listed++
 		case !has || !b.UnlockKeyPresent:
-			if h.problem != "" && filter == nil {
-				dataf(s.Out, "%s\t%s\tnames no SSH unlock key%s\n", h.label, h.path, also)
-				listed++
-			}
 		case !b.HasUnlockKey:
-			dataf(s.Out, "%s\t%s\t%s%s\n", h.label, h.path, b.UnlockKeyDiagnostic, also)
+			dataf(s.Out, "%s\t%s\t%s\n", h.label, h.path, b.UnlockKeyDiagnostic)
 			listed++
 		case filter == nil || filter.Equal(b.UnlockKey):
-			dataf(s.Out, "%s\t%s\t%s%s\n", h.label, h.path, b.UnlockKey.Fingerprint(), also)
+			dataf(s.Out, "%s\t%s\t%s\n", h.label, h.path, b.UnlockKey.Fingerprint())
 			listed++
 		}
 	}
@@ -649,7 +642,7 @@ func CredentialsUnlockKeyWhere(s Streams, keyArgs []string) error {
 // load: the global file, every layer directory (a symlinked one included,
 // since loading a layer follows the link where ListLayers does not), every
 // stored project, and the catalog's templates.
-func unlockKeyHolders(home string) []unlockKeyHolder {
+func unlockKeyHolders(home string) ([]unlockKeyHolder, error) {
 	var out []unlockKeyHolder
 	read := func(label, path string, follow bool) {
 		raw, err := hostopen.ReadFileBounded(path, follow, config.MaxConfigBytes)
@@ -692,42 +685,21 @@ func unlockKeyHolders(home string) []unlockKeyHolder {
 
 	// Every template row, the ones the catalog marks invalid or in conflict
 	// included: such a file still sits on this machine with whatever block
-	// it carries, and after a leak it is one more file to look at. A catalog
-	// that will not load at all is an entry of its own, not a silent
-	// absence of templates.
-	cat, err := whereCatalog(home)
-	switch {
-	case err != nil:
-		out = append(out, unlockKeyHolder{label: "templates", path: filepath.Join(home, packages.StoreSubdir(packages.KindTemplate)), readErr: fmt.Errorf("the package catalog did not load: %w", err)})
-	case cat != nil:
-		for _, ent := range cat.List(packages.KindTemplate) {
-			path := "(bundled)"
-			if ent.Dir != "" {
-				path = filepath.Join(ent.Dir, ent.Primary)
-			}
-			raw, err := ent.ReadPrimary()
-			switch ent.Provenance {
-			case packages.ProvInvalid, packages.ProvConflict:
-				// What its block names is still worth knowing; the catalog's
-				// problem rides beside it, or stands alone when the primary
-				// cannot be read.
-				problem := fmt.Sprintf("the catalog cannot load it (%s): %s", ent.Provenance, ent.Reason)
-				if err != nil {
-					out = append(out, unlockKeyHolder{label: "template " + ent.ID, path: path, readErr: errors.New(problem)})
-				} else {
-					out = append(out, unlockKeyHolder{label: "template " + ent.ID, path: path, raw: raw, problem: problem})
-				}
-				continue
-			}
-			out = append(out, unlockKeyHolder{label: "template " + ent.ID, path: path, raw: raw, readErr: err})
-		}
+	// it carries.
+	cat, err := builtins.LoadCatalogRaw(home)
+	if err != nil {
+		return out, fmt.Errorf("the package catalog did not load: %w", err)
 	}
-	return out
+	for _, ent := range cat.List(packages.KindTemplate) {
+		path := "(bundled)"
+		if ent.Dir != "" {
+			path = filepath.Join(ent.Dir, ent.Primary)
+		}
+		raw, err := ent.ReadPrimary()
+		out = append(out, unlockKeyHolder{label: "template " + ent.ID, path: path, raw: raw, readErr: err})
+	}
+	return out, nil
 }
-
-// whereCatalog is the catalog `where` walks; a var so a test can make it
-// fail.
-var whereCatalog = builtins.LoadCatalogRaw
 
 // credentialUnlockNote is what one cascade file's block says today about how
 // it unlocks: by a typed passphrase, by naming an SSH key, or a diagnostic.

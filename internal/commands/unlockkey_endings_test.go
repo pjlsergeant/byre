@@ -284,8 +284,7 @@ func TestDevelopAgentPassChecksTheBudgetBeforeEachFile(t *testing.T) {
 }
 
 // A template the catalog marks invalid still has its block read: `where`
-// lists the key it names beside the catalog's problem, and finds it when
-// asked for that key.
+// lists the key it names, and finds it when asked for that key.
 func TestUnlockKeyWhereReadsAnInvalidTemplatesBlock(t *testing.T) {
 	testPaths(t)
 	home := mustHome(t)
@@ -302,7 +301,7 @@ func TestUnlockKeyWhereReadsAnInvalidTemplatesBlock(t *testing.T) {
 		if err := CredentialsUnlockKeyWhere(Streams{Out: &out, Err: &bytes.Buffer{}}, args); err != nil {
 			t.Fatal(err)
 		}
-		if got := out.String(); !strings.Contains(got, "template broken\t"+bad+"\t"+key.Fingerprint()) || !strings.Contains(got, "the catalog cannot load it") {
+		if got := out.String(); !strings.Contains(got, "template broken\t"+bad+"\t"+key.Fingerprint()) {
 			t.Fatalf("%s: the invalid template's key is not listed:\n%s", name, got)
 		}
 	}
