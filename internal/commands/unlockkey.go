@@ -76,11 +76,21 @@ type agentSession struct {
 // openAgentSession connects and lists keys within agentConnectBound. The
 // error is the one line a surface prints (launch) or returns (the verbs).
 func openAgentSession() (*agentSession, error) {
+	return openAgentSessionBy(time.Now().Add(agentConnectBound))
+}
+
+// openAgentSessionBy is openAgentSession with the connect deadline clamped
+// to by: an operation with a total budget spends its connect time out of
+// that budget, not on top of it.
+func openAgentSessionBy(by time.Time) (*agentSession, error) {
 	socket := os.Getenv(agentSocketEnv)
 	if socket == "" {
 		return nil, errNoAgent
 	}
 	deadline := time.Now().Add(agentConnectBound)
+	if by.Before(deadline) {
+		deadline = by
+	}
 	conn, err := agentDial(socket, deadline)
 	if err != nil {
 		return nil, agentSilent(socket)
@@ -847,13 +857,15 @@ func unlockByAgent(s Streams, groups []config.CredentialFile, open unlockedFiles
 	if len(keys) == 0 {
 		return nil
 	}
-	sess, err := openAgentSession()
+	// One budget for the whole pass, set before the connection: the dial
+	// and the key list spend from it, and so does everything after.
+	end := time.Now().Add(agentSignBound)
+	sess, err := openAgentSessionBy(end)
 	if err != nil {
 		dataf(s.Err, "byre: %v\n", err)
 		return nil
 	}
 	defer sess.close()
-	end := time.Now().Add(agentSignBound)
 	for _, n := range keys {
 		var naming []config.CredentialFile
 		for _, g := range groups {
@@ -886,6 +898,12 @@ func unlockByAgent(s Streams, groups []config.CredentialFile, open unlockedFiles
 		case err != nil:
 			dataf(s.Err, "byre: the SSH agent refused to sign with key %s (%v).\n", n.key.Fingerprint(), err)
 			continue
+		}
+		if !time.Now().Before(end) {
+			// The signature came in, but the budget is spent: trying it
+			// (a key derivation per file) would run the pass past it.
+			dataf(s.Err, "byre: the SSH agent pass ran out of time (%s) — ending it.\n", agentSignBound)
+			return nil
 		}
 		if err := tryPassphrase(pw, naming, open); err != nil {
 			return err

@@ -1056,23 +1056,30 @@ func statusRowsOf(s statusInfo, tier statusTier) []statusRow {
 			row(label, fmt.Sprintf("%s  %s  (from %s)", r.Key, r.Kind, credentialDisplay(g.Label)))
 		}
 	}
-	if !firstCred && s.CredentialUnlock != "" {
-		row("", "this box launched: "+credentialUnlockLine(s.CredentialUnlock))
-		switch {
-		case len(s.CredentialMethods) > 0:
-			row("", "unlocked at launch by: "+credentialMethodsLine(s.CredentialMethods))
-		case s.CredentialMethodsUnrecorded:
-			row("", "how each file was unlocked is not recorded (an older byre launched this box)")
-		}
-	}
-	// What each file with a block says today, in list's words. A file can
-	// carry a block and no row, so this can be the section's first line.
-	for _, n := range s.CredentialUnlockNotes {
+	// The running box's launch-time facts stand on their own: the cascade
+	// can have lost its rows since the launch, and what the box was handed
+	// then is still what it holds. They take the section label when they
+	// come first.
+	credRow := func(text string) {
 		label := ""
 		if firstCred {
 			label, firstCred = "Credentials", false
 		}
-		row(label, credentialFileName(n.File)+" unlock (today): "+n.words())
+		row(label, text)
+	}
+	if s.CredentialUnlock != "" {
+		credRow("this box launched: " + credentialUnlockLine(s.CredentialUnlock))
+	}
+	switch {
+	case len(s.CredentialMethods) > 0:
+		credRow("unlocked at launch by: " + credentialMethodsLine(s.CredentialMethods))
+	case s.CredentialMethodsUnrecorded && s.CredentialUnlock != "":
+		credRow("how each file was unlocked is not recorded (an older byre launched this box)")
+	}
+	// What each file with a block says today, in list's words. A file can
+	// carry a block and no row, so this can be the section's first line.
+	for _, n := range s.CredentialUnlockNotes {
+		credRow(credentialFileName(n.File) + " unlock (today): " + n.words())
 	}
 
 	// Host-value passthrough (env_from_host, ADR 0026): the one deliberate

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -162,5 +163,70 @@ func TestADamagedIdentityBehindANoteIsFatal(t *testing.T) {
 	}
 	if !bytes.Equal(before, mustRead(t, path)) {
 		t.Fatal("a damaged identity was written over")
+	}
+}
+
+// slowListAgent takes its time listing keys.
+type slowListAgent struct {
+	*testAgent
+	delay time.Duration
+}
+
+func (a slowListAgent) List() ([]*agent.Key, error) {
+	time.Sleep(a.delay)
+	return a.testAgent.List()
+}
+
+// The launch pass has ONE budget, started before the connection: a slow
+// key list and a slow signature that each fit their own bound but not the
+// budget together end the pass, and the prompt takes over.
+func TestDevelopAgentPassBudgetCoversTheConnection(t *testing.T) {
+	shortAgentBounds(t) // connect 200ms, budget 300ms
+	p, _ := testPaths(t)
+	priv, key := unlockTestKey(t, 1)
+	rv := credResolved(keyGroup(t, "project", priv, key, map[string]string{"A": "1"}))
+	ag := newTestAgent(t, "", priv)
+	ag.signFn = func(k ssh.PublicKey, data []byte) (*ssh.Signature, error) {
+		time.Sleep(200 * time.Millisecond)
+		return ag.Agent.Sign(k, data)
+	}
+	agentSeam(t, slowListAgent{testAgent: ag, delay: 150 * time.Millisecond})
+	passphraseSeam(t, derivedFor(t, priv, key))
+	var errBuf bytes.Buffer
+	if err := develop(launchFake(p), ttyStreams(&errBuf), p, rv, false, CredentialAsk); err != nil {
+		t.Fatalf("%v\n%s", err, errBuf.String())
+	}
+	out := errBuf.String()
+	if strings.Contains(out, "unlocked by SSH key") || !strings.Contains(out, "did not answer within") {
+		t.Fatalf("150ms of listing and 200ms of signing must not fit a 300ms pass:\n%s", out)
+	}
+}
+
+// The launch-time facts render whether or not today's cascade still has
+// credential rows -- the box holds what it was handed then -- and take the
+// section label when they come first.
+func TestStatusLaunchCredentialFactsWithoutCurrentRows(t *testing.T) {
+	_, key := unlockTestKey(t, 1)
+	for name, tc := range map[string]struct {
+		rec  launchRecord
+		want string
+	}{
+		"new record": {launchRecord{CredentialUnlock: launchCredentialUnlocked, CredentialMethods: []launchCredentialMethod{{File: "project", Method: unlockBySSHKey, Key: key.Fingerprint()}}},
+			"unlocked at launch by: project config (SSH key " + key.Fingerprint() + ")"},
+		"old record": {launchRecord{CredentialUnlock: launchCredentialUnlocked}, "how each file was unlocked is not recorded"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var info statusInfo
+			applyCredentialRecord(&info, &tc.rec)
+			var b bytes.Buffer
+			renderStatusTest(&b, info)
+			rows := statusRows(b.String())["Credentials"]
+			if len(rows) == 0 || !strings.HasPrefix(rows[0], "this box launched: unlocked") {
+				t.Fatalf("the launch line does not open the Credentials section:\n%s", b.String())
+			}
+			if page := strings.Join(rows, "\n"); !strings.Contains(page, tc.want) {
+				t.Fatalf("status missing %q:\n%s", tc.want, b.String())
+			}
+		})
 	}
 }
