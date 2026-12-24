@@ -804,7 +804,7 @@ func TestDevelopDeliversAGlobalCredential(t *testing.T) {
 		t.Helper()
 		passphraseSeam(t, "global-pw", "global-pw", "sk-or-global")
 		var errBuf bytes.Buffer
-		if err := CredentialsSet(ttyStreams(&errBuf), proj, "OPENROUTER_KEY", false, true, ""); err != nil {
+		if err := CredentialsSet(ttyStreams(&errBuf), proj, "OPENROUTER_KEY", false, true, "", ""); err != nil {
 			t.Fatalf("global set: %v", err)
 		}
 	}

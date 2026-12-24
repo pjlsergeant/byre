@@ -136,7 +136,7 @@ func TestCLICredentialSetStillBasesOnAFreshRead(t *testing.T) {
 	foreignEdit(t, path)
 	passphraseSeam(t, "pw", "pw", "v")
 	var errBuf bytes.Buffer
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "K", false, false, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "K", false, false, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.ParseFile(path, false)

@@ -48,7 +48,7 @@ func keyLockedProject(t *testing.T, n byte) (proj, path string, ag *testAgent) {
 	ag = newTestAgent(t, "", priv)
 	agentSeam(t, ag)
 	passphraseSeam(t, "v")
-	if err := CredentialsSetWithUnlockKey(ttyStreams(&bytes.Buffer{}), proj, "K", false, false, "", key.String()); err != nil {
+	if err := CredentialsSet(ttyStreams(&bytes.Buffer{}), proj, "K", false, false, "", key.String()); err != nil {
 		t.Fatal(err)
 	}
 	return proj, path, ag
@@ -230,7 +230,7 @@ func TestFirstCredentialLockedToAKeyDisclosesTheWholeFile(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			passphraseSeam(t, "v")
 			var errBuf bytes.Buffer
-			if err := CredentialsSetWithUnlockKey(ttyStreams(&errBuf), proj, "K", false, tc.global, tc.layer, key.String()); err != nil {
+			if err := CredentialsSet(ttyStreams(&errBuf), proj, "K", false, tc.global, tc.layer, key.String()); err != nil {
 				t.Fatalf("%v\n%s", err, errBuf.String())
 			}
 			for _, w := range tc.want {
@@ -323,7 +323,7 @@ func TestTheFileBeingWrittenIsNotOfferedItsOwnKey(t *testing.T) {
 	}
 	passphraseSeam(t, "v2")
 	var errBuf bytes.Buffer
-	if err := CredentialsSetWithUnlockKey(ttyStreams(&errBuf), proj, "K2", false, false, "", ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "K2", false, false, "", ""); err != nil {
 		t.Fatalf("%v\n%s", err, errBuf.String())
 	}
 	if strings.Contains(errBuf.String(), "use SSH unlock key") {

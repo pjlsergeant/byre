@@ -655,7 +655,7 @@ func (m model) onMintKeyChecked(msg agentDoneMsg) model {
 	}
 	p := *m.credPending
 	m.credPassKeyInput.SetValue("")
-	next := m.writeCredentialWith(p, "", msg.checked)
+	next := m.writeCredential(p, "", msg.checked)
 	if next.mode != modeList {
 		return next // refused: writeCredential put the form back with the reason
 	}

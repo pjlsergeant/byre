@@ -341,7 +341,7 @@ func (m model) commitCredentialRow(orig model, key string, moving bool) model {
 		m.credPending = &p
 		return m.openCredPass()
 	}
-	return m.writeCredential(p, "")
+	return m.writeCredential(p, "", nil)
 }
 
 // commitCredentialUnchanged answers an empty Value box. On the row that
@@ -371,15 +371,10 @@ func (m model) commitCredentialUnchanged(orig model, was string) model {
 // The accept's WHOLE change is on disk when this returns -- the row, and the
 // rows it replaces -- so the working state takes the ciphertext too (a later ^s
 // writes the same value back, unchanged, instead of reconciling it away) and
-// the buffer surgery below only mirrors what the file already says.
-func (m model) writeCredential(p pendingCredential, passphrase string) model {
-	return m.writeCredentialWith(p, passphrase, nil)
-}
-
-// writeCredentialWith is writeCredential with the first-credential modal's
-// other choice: unlock, when non-nil, is the checked SSH unlock key the
-// identity this write mints is locked to.
-func (m model) writeCredentialWith(p pendingCredential, passphrase string, unlock CheckedUnlockKey) model {
+// the buffer surgery below only mirrors what the file already says. unlock,
+// when non-nil, is the first-credential modal's checked SSH unlock key, the
+// key the identity this write mints is locked to.
+func (m model) writeCredential(p pendingCredential, passphrase string, unlock CheckedUnlockKey) model {
 	w := CredentialWrite{Key: p.key, Kind: p.kind, Value: p.value, Passphrase: passphrase, UnlockKey: unlock, Base: m.credentialBase()}
 	if p.envIdx >= 0 {
 		w.RemoveEnv = m.env[p.envIdx].Key
@@ -677,7 +672,7 @@ func (m model) updateCredPass(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		p := *m.credPending
 		m.clearCredPass()
-		return m.writeCredential(p, pw), nil
+		return m.writeCredential(p, pw, nil), nil
 	}
 	in := m.credPassFocused()
 	if in == nil {

@@ -178,7 +178,7 @@ func projectWithCredential(t *testing.T, pw string) (proj, path string) {
 	_, proj = testPaths(t)
 	passphraseSeam(t, pw, pw, "sk-live-1")
 	var errBuf bytes.Buffer
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "STRIPE_KEY", false, false, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "STRIPE_KEY", false, false, "", ""); err != nil {
 		t.Fatalf("set: %v", err)
 	}
 	return proj, projectConfigPath(t, proj)
@@ -455,7 +455,7 @@ func TestUnlockKeySetRefusals(t *testing.T) {
 // `set KEY --unlock-key` on a file's first credential: the identity is
 // minted under the key's passphrase, with the note in the same write. It
 // keeps what minting says today.
-func TestCredentialsSetWithUnlockKeyMintsUnderTheKey(t *testing.T) {
+func TestCredentialsSetUnlockKeyMintsUnderTheKey(t *testing.T) {
 	_, proj := testPaths(t)
 	path := projectConfigPath(t, proj)
 	// An orphan row, so the orphan warning is due.
@@ -466,7 +466,7 @@ func TestCredentialsSetWithUnlockKeyMintsUnderTheKey(t *testing.T) {
 	agentSeam(t, newTestAgent(t, "", priv))
 	passphraseSeam(t, "value-1") // only the value; no passphrase is typed
 	var errBuf bytes.Buffer
-	if err := CredentialsSetWithUnlockKey(ttyStreams(&errBuf), proj, "NEW_KEY", false, false, "", key.String()+" comment"); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "NEW_KEY", false, false, "", key.String()+" comment"); err != nil {
 		t.Fatalf("set --unlock-key: %v\n%s", err, errBuf.String())
 	}
 	b := mustBlock(t, mustRead(t, path))
@@ -487,7 +487,7 @@ func TestCredentialsSetWithUnlockKeyMintsUnderTheKey(t *testing.T) {
 func TestCredentialsSetUnlockKeyRefusedOnAFileWithABlock(t *testing.T) {
 	proj, _ := projectWithCredential(t, "pw")
 	_, key := unlockTestKey(t, 3)
-	err := CredentialsSetWithUnlockKey(ttyStreams(&bytes.Buffer{}), proj, "X", false, false, "", key.String())
+	err := CredentialsSet(ttyStreams(&bytes.Buffer{}), proj, "X", false, false, "", key.String())
 	if err == nil || !strings.Contains(err.Error(), "already has a [credentials] block") || !strings.Contains(err.Error(), "byre credentials unlock-key set") {
 		t.Fatalf("want the first-credential rule naming unlock-key set, got %v", err)
 	}
@@ -503,7 +503,7 @@ func TestCredentialsSetOffersAKeyNamedAbove(t *testing.T) {
 	agentSeam(t, newTestAgent(t, "", gPriv, lPriv))
 	// The global file names gKey, the layer lKey; the project extends the layer.
 	passphraseSeam(t, "v")
-	if err := CredentialsSetWithUnlockKey(ttyStreams(&bytes.Buffer{}), proj, "G", false, true, "", gKey.String()); err != nil {
+	if err := CredentialsSet(ttyStreams(&bytes.Buffer{}), proj, "G", false, true, "", gKey.String()); err != nil {
 		t.Fatal(err)
 	}
 	layerPath := config.LayerPath(home, "acme")
@@ -517,7 +517,7 @@ func TestCredentialsSetOffersAKeyNamedAbove(t *testing.T) {
 	// name lKey with the flag instead.
 	var errBuf bytes.Buffer
 	passphraseSeam(t, "v")
-	if err := CredentialsSetWithUnlockKey(ttyStreams(&errBuf), proj, "L", false, false, "acme", lKey.String()); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "L", false, false, "acme", lKey.String()); err != nil {
 		t.Fatal(err)
 	}
 	if err := config.AtomicWrite(projectConfigPath(t, proj), "extends = \"acme\"\n"); err != nil {
@@ -529,7 +529,7 @@ func TestCredentialsSetOffersAKeyNamedAbove(t *testing.T) {
 	passphraseSeam(t, "v")
 	s := ttyStreams(&errBuf)
 	s.In = strings.NewReader("\n")
-	if err := CredentialsSet(s, proj, "P", false, false, ""); err != nil {
+	if err := CredentialsSet(s, proj, "P", false, false, "", ""); err != nil {
 		t.Fatalf("set with the offer: %v\n%s", err, errBuf.String())
 	}
 	if !strings.Contains(errBuf.String(), "use SSH unlock key "+lKey.Fingerprint()+" from layer acme") {
@@ -553,12 +553,12 @@ func TestCredentialsSetOffersAKeyNamedAbove(t *testing.T) {
 		t.Fatal(err)
 	}
 	passphraseSeam(t, "v")
-	if err := CredentialsSetWithUnlockKey(ttyStreams(&bytes.Buffer{}), proj2, "P", false, false, "", gKey.String()); err != nil {
+	if err := CredentialsSet(ttyStreams(&bytes.Buffer{}), proj2, "P", false, false, "", gKey.String()); err != nil {
 		t.Fatal(err)
 	}
 	errBuf.Reset()
 	passphraseSeam(t, "pw", "pw", "v")
-	if err := CredentialsSet(ttyStreams(&errBuf), proj2, "L", false, false, "solo"); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj2, "L", false, false, "solo", ""); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(errBuf.String(), "use SSH unlock key") {
@@ -574,7 +574,7 @@ func TestCredentialsRekeyFromTheAgentRemovesTheNote(t *testing.T) {
 	priv, key := unlockTestKey(t, 6)
 	agentSeam(t, newTestAgent(t, "", priv))
 	passphraseSeam(t, "v")
-	if err := CredentialsSetWithUnlockKey(ttyStreams(&bytes.Buffer{}), proj, "K", false, false, "", key.String()); err != nil {
+	if err := CredentialsSet(ttyStreams(&bytes.Buffer{}), proj, "K", false, false, "", key.String()); err != nil {
 		t.Fatal(err)
 	}
 	before := mustRead(t, path)
@@ -611,7 +611,7 @@ func TestEditorRekeyRemovesTheNote(t *testing.T) {
 	priv, key := unlockTestKey(t, 6)
 	agentSeam(t, newTestAgent(t, "", priv))
 	passphraseSeam(t, "v")
-	if err := CredentialsSetWithUnlockKey(ttyStreams(&bytes.Buffer{}), proj, "K", false, false, "", key.String()); err != nil {
+	if err := CredentialsSet(ttyStreams(&bytes.Buffer{}), proj, "K", false, false, "", key.String()); err != nil {
 		t.Fatal(err)
 	}
 	var errBuf bytes.Buffer
@@ -698,7 +698,7 @@ func TestUnlockKeyWhere(t *testing.T) {
 	set := func(global bool, layer, key string) {
 		t.Helper()
 		passphraseSeam(t, "v")
-		if err := CredentialsSetWithUnlockKey(ttyStreams(&bytes.Buffer{}), proj, "K", false, global, layer, key); err != nil {
+		if err := CredentialsSet(ttyStreams(&bytes.Buffer{}), proj, "K", false, global, layer, key); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -771,11 +771,11 @@ func TestCredentialsListUnlockLines(t *testing.T) {
 	priv, key := unlockTestKey(t, 1)
 	agentSeam(t, newTestAgent(t, "", priv))
 	passphraseSeam(t, "v")
-	if err := CredentialsSetWithUnlockKey(ttyStreams(&bytes.Buffer{}), proj, "K", false, false, "", key.String()); err != nil {
+	if err := CredentialsSet(ttyStreams(&bytes.Buffer{}), proj, "K", false, false, "", key.String()); err != nil {
 		t.Fatal(err)
 	}
 	passphraseSeam(t, "pw", "pw", "g")
-	if err := CredentialsSet(ttyStreams(&bytes.Buffer{}), proj, "G", false, true, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&bytes.Buffer{}), proj, "G", false, true, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	var out, errBuf bytes.Buffer

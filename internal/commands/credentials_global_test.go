@@ -32,7 +32,7 @@ func TestCredentialsSetGlobalMintsTheIdentityAndWritesTheRow(t *testing.T) {
 	before, _ := os.ReadFile(projPath)
 	passphraseSeam(t, "pw", "pw", "or-key-1")
 	var errBuf bytes.Buffer
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "OPENROUTER_KEY", false, true, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "OPENROUTER_KEY", false, true, "", ""); err != nil {
 		t.Fatalf("global set: %v", err)
 	}
 	if v, _ := openCredRow(t, globalConfigPath(t), "pw", "OPENROUTER_KEY"); string(v) != "or-key-1" {
@@ -53,7 +53,7 @@ func TestCredentialsSetGlobalEnrollsNoProject(t *testing.T) {
 	proj := t.TempDir()
 	passphraseSeam(t, "pw", "pw", "v")
 	var errBuf bytes.Buffer
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "K", false, true, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "K", false, true, "", ""); err != nil {
 		t.Fatalf("global set on a fresh machine: %v", err)
 	}
 	if v, _ := openCredRow(t, filepath.Join(home, "default.config"), "pw", "K"); string(v) != "v" {
@@ -69,7 +69,7 @@ func TestGlobalWriteDisclosureNamesEveryProject(t *testing.T) {
 	path := globalConfigPath(t)
 	passphraseSeam(t, "pw", "pw", "v")
 	var errBuf bytes.Buffer
-	if err := CredentialsSet(ttyStreams(&errBuf), t.TempDir(), "K", false, true, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), t.TempDir(), "K", false, true, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	out := errBuf.String()
@@ -94,7 +94,7 @@ func TestGlobalCredentialWritesTakeTheDefaultLock(t *testing.T) {
 	passphraseSeam(t, "pw", "pw", "global-value")
 	path := globalConfigPath(t)
 	assertWaitsOnDefaultLock(t, p.Home, func(s Streams) error {
-		return CredentialsSet(s, proj, "SHARED", false, true, "")
+		return CredentialsSet(s, proj, "SHARED", false, true, "", "")
 	}, func() bool {
 		raw, err := os.ReadFile(path)
 		return err == nil && strings.Contains(string(raw), "SHARED")
@@ -110,7 +110,7 @@ func TestGlobalCredentialWritesCompareAndSwap(t *testing.T) {
 	_, proj := testPaths(t)
 	passphraseSeam(t, "pw", "pw", "v1")
 	var errBuf bytes.Buffer
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "A", false, true, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "A", false, true, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	path := globalConfigPath(t)
@@ -127,7 +127,7 @@ func TestGlobalCredentialWritesCompareAndSwap(t *testing.T) {
 		}
 		return "v2", nil
 	}
-	err := CredentialsSet(ttyStreams(&errBuf), proj, "B", false, true, "")
+	err := CredentialsSet(ttyStreams(&errBuf), proj, "B", false, true, "", "")
 	if !errors.Is(err, ErrCredentialFileChanged) {
 		t.Fatalf("a write over a changed global config must be refused: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestCredentialsUnsetAndRekeyGlobal(t *testing.T) {
 	path := globalConfigPath(t)
 	passphraseSeam(t, "pw", "pw", "v", "pw", "pw2", "pw2")
 	var errBuf bytes.Buffer
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "A", false, true, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "A", false, true, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := CredentialsRekey(ttyStreams(&errBuf), proj, true, ""); err != nil {
@@ -221,7 +221,7 @@ func TestCredentialsSetGlobalBashOwnedKeyNamesGlobalUnset(t *testing.T) {
 	}
 	mustWriteFile(t, globalConfigPath(t), []byte("[env_from_host]\nSECONDS = \""+row+"\"\n"), 0o644)
 	var errBuf bytes.Buffer
-	err = CredentialsSet(ttyStreams(&errBuf), proj, "SECONDS", false, true, "")
+	err = CredentialsSet(ttyStreams(&errBuf), proj, "SECONDS", false, true, "", "")
 	if err == nil || !strings.Contains(err.Error(), "byre credentials unset SECONDS --global") {
 		t.Fatalf("planted bash-owned global row: %v", err)
 	}
@@ -238,7 +238,7 @@ func TestCredentialsSetGlobalOrphanWarningNamesGlobalUnset(t *testing.T) {
 	mustWriteFile(t, globalConfigPath(t), []byte("[env_from_host]\nOLD = \""+row+"\"\n"), 0o644)
 	passphraseSeam(t, "pw", "pw", "v")
 	var errBuf bytes.Buffer
-	if err := CredentialsSet(ttyStreams(&errBuf), proj, "NEW", false, true, ""); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "NEW", false, true, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(errBuf.String(), credentials.OrphanRowsWarning(1, "byre credentials unset KEY --global")) {

@@ -87,7 +87,7 @@ func TestIntegrationSSHAgentCredentialReachesTheBox(t *testing.T) {
 	// value is typed.
 	passphraseSeam(t, "sk-from-agent")
 	var errBuf bytes.Buffer
-	if err := CredentialsSetWithUnlockKey(ttyStreams(&errBuf), proj, "AGENT_KEY", false, false, "", key.String()); err != nil {
+	if err := CredentialsSet(ttyStreams(&errBuf), proj, "AGENT_KEY", false, false, "", key.String()); err != nil {
 		t.Fatalf("set --unlock-key: %v\n%s", err, errBuf.String())
 	}
 

@@ -897,7 +897,7 @@ it.`,
 			if cmd.Flags().Changed("unlock-key") && strings.TrimSpace(setUnlockKey) == "" {
 				return usageError(cmd.CommandPath() + ": --unlock-key: blank value — paste the ssh-ed25519 public key line")
 			}
-			return commands.CredentialsSetWithUnlockKey(s, dir, args[0], setFile, setGlobal, setLayer, setUnlockKey)
+			return commands.CredentialsSet(s, dir, args[0], setFile, setGlobal, setLayer, setUnlockKey)
 		},
 	}
 	set.Flags().BoolVar(&setFile, "file", false, "deliver the value as a file on the session tmpfs; KEY carries the path")

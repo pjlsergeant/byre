@@ -345,7 +345,7 @@ func (a *credentialAdmin) Rekey(current, newPw string, base configui.CredentialB
 	if err != nil {
 		return configui.CredentialResult{}, err
 	}
-	after, err := writeCredentialRekey(a.s, a.t, f, current, newPw, unlockNoteEdit{op: unlockNoteRemove})
+	after, err := writeCredentialRekey(a.s, a.t, f, current, newPw)
 	if err != nil {
 		return configui.CredentialResult{}, editorDrift(err)
 	}
@@ -557,24 +557,17 @@ func sameCredFileState(a []byte, aErr error, b []byte, bErr error) bool {
 	}
 }
 
-// CredentialsSet implements `byre credentials set KEY [--file] [--global|--layer]`:
-// encrypt a value to the target file's recipient and write the row. The
-// value is masked from the terminal or piped on stdin, never argv.
+// CredentialsSet implements `byre credentials set KEY [--file]
+// [--global|--layer] [--unlock-key]`: encrypt a value to the target file's
+// recipient and write the row. The value is masked from the terminal or
+// piped on stdin, never argv.
 //
 // The first set on a file with no [credentials] block mints that file's
-// identity, prompting for the passphrase that wraps it. Every later set
-// encrypts to the cleartext recipient, so setting one never asks for a
-// passphrase.
-func CredentialsSet(s Streams, projectDir, key string, fileKind, global bool, layer string) error {
-	return CredentialsSetWithUnlockKey(s, projectDir, key, fileKind, global, layer, "")
-}
-
-// CredentialsSetWithUnlockKey is CredentialsSet with `--unlock-key`: on a
-// file's FIRST credential, the identity is minted under the passphrase that
-// SSH key produces instead of a typed one, with unlock_key in the same write.
-// unlockKey is the pasted public key, "" for none. On a file that already
-// has a block the flag is refused, naming `unlock-key set`.
-func CredentialsSetWithUnlockKey(s Streams, projectDir, key string, fileKind, global bool, layer, unlockKey string) error {
+// identity under a typed passphrase, or -- with unlockKey, the pasted public
+// key -- under the one that SSH key produces, with unlock_key in the same
+// write. Every later set encrypts to the cleartext recipient, so it never
+// asks for a passphrase; unlockKey there is refused, naming `unlock-key set`.
+func CredentialsSet(s Streams, projectDir, key string, fileKind, global bool, layer, unlockKey string) error {
 	if err := config.ValidateEnvFromHostKey(key); err != nil {
 		return err
 	}
@@ -904,7 +897,7 @@ func CredentialsRekey(s Streams, projectDir string, global bool, layer string) e
 	}
 	// Typed means byre stops asking the agent, even when the text typed is
 	// the derived passphrase: the note goes in the same write.
-	if _, err := writeCredentialRekey(s, t, f, old, newPw, unlockNoteEdit{op: unlockNoteRemove}); err != nil {
+	if _, err := writeCredentialRekey(s, t, f, old, newPw); err != nil {
 		return err
 	}
 	fmt.Fprintf(s.Err, "byre: passphrase rotated for the %s (%s). The identity is unchanged, so every value row is untouched — after a suspected leak of the file itself, re-set the values under a new identity.\n", t.label, t.path)
@@ -959,11 +952,10 @@ func rekeyCurrentFromAgent(sess *agentSession, t credTarget, f credFile, say fun
 // different generations — the exact split the compare-and-swap exists to
 // prevent — so the editor calls this rather than reimplementing it.
 //
-// note is what the same write does to the file's unlock_key: a typed new
-// passphrase removes it, `unlock-key set` writes it, and anything else
-// leaves it byte-for-byte alone — so the editor's rekey and the command's
-// cannot differ.
-func writeCredentialRekey(s Streams, t credTarget, f credFile, current, newPw string, note unlockNoteEdit) ([]byte, error) {
+// A typed new passphrase removes unlock_key in the same write: the key no
+// longer produces the passphrase. The editor's rekey and the command's share
+// this, so they cannot differ.
+func writeCredentialRekey(s Streams, t credTarget, f credFile, current, newPw string) ([]byte, error) {
 	if !f.hasBlock {
 		return nil, fmt.Errorf("%s (%s) holds no credentials identity — nothing to rekey", t.label, t.path)
 	}
@@ -978,7 +970,7 @@ func writeCredentialRekey(s Streams, t credTarget, f credFile, current, newPw st
 	if err != nil {
 		return nil, err
 	}
-	return writeRekeyedBlock(s, t, f, id.Recipient(), wrapped, note)
+	return writeRekeyedBlock(s, t, f, id.Recipient(), wrapped, unlockNoteEdit{op: unlockNoteRemove})
 }
 
 // writeRekeyedBlock is writeCredentialRekey's one mutation: the re-wrapped
