@@ -995,8 +995,6 @@ func TestUnlockKeyWhereListsTemplatesTheCatalogCannotLoad(t *testing.T) {
 	}
 }
 
-// failingWriter accepts limit bytes and then fails, or (short) reports a
-// short write with no error, the way a broken writer can.
 // echoingWriter fails with an error that embeds the first 10 bytes it was
 // given, as a writer's error text can.
 type echoingWriter struct{}
@@ -1005,6 +1003,8 @@ func (echoingWriter) Write(p []byte) (int, error) {
 	return 0, fmt.Errorf("write failed near %q", p[:min(len(p), 10)])
 }
 
+// failingWriter accepts limit bytes and then fails, or (short) reports a
+// short write with no error, the way a broken writer can.
 type failingWriter struct {
 	limit int
 	short bool

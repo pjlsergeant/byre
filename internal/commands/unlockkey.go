@@ -612,6 +612,9 @@ type unlockKeyHolder struct {
 	label, path string
 	raw         []byte
 	readErr     error
+	// problem is a catalog problem with a file that was still read: it is
+	// said beside whatever the block names.
+	problem string
 }
 
 // CredentialsUnlockKeyWhere implements `byre credentials unlock-key where
@@ -640,17 +643,25 @@ func CredentialsUnlockKeyWhere(s Streams, keyArgs []string) error {
 			listed++
 			continue
 		}
+		also := ""
+		if h.problem != "" {
+			also = "; " + h.problem
+		}
 		b, has, err := config.ParseCredentialsBlock(h.raw)
 		switch {
 		case err != nil:
-			dataf(s.Out, "%s\t%s\tcannot read its [credentials] block: %v\n", h.label, h.path, err)
+			dataf(s.Out, "%s\t%s\tcannot read its [credentials] block: %v%s\n", h.label, h.path, err, also)
 			listed++
 		case !has || !b.UnlockKeyPresent:
+			if h.problem != "" && filter == nil {
+				dataf(s.Out, "%s\t%s\tnames no SSH unlock key%s\n", h.label, h.path, also)
+				listed++
+			}
 		case !b.HasUnlockKey:
-			dataf(s.Out, "%s\t%s\t%s\n", h.label, h.path, b.UnlockKeyDiagnostic)
+			dataf(s.Out, "%s\t%s\t%s%s\n", h.label, h.path, b.UnlockKeyDiagnostic, also)
 			listed++
 		case filter == nil || filter.Equal(b.UnlockKey):
-			dataf(s.Out, "%s\t%s\t%s\n", h.label, h.path, b.UnlockKey.Fingerprint())
+			dataf(s.Out, "%s\t%s\t%s%s\n", h.label, h.path, b.UnlockKey.Fingerprint(), also)
 			listed++
 		}
 	}
@@ -724,12 +735,20 @@ func unlockKeyHolders(home string) []unlockKeyHolder {
 			if ent.Dir != "" {
 				path = filepath.Join(ent.Dir, ent.Primary)
 			}
+			raw, err := ent.ReadPrimary()
 			switch ent.Provenance {
 			case packages.ProvInvalid, packages.ProvConflict:
-				out = append(out, unlockKeyHolder{label: "template " + ent.ID, path: path, readErr: fmt.Errorf("the catalog cannot load it (%s): %s", ent.Provenance, ent.Reason)})
+				// What its block names is still worth knowing; the catalog's
+				// problem rides beside it, or stands alone when the primary
+				// cannot be read.
+				problem := fmt.Sprintf("the catalog cannot load it (%s): %s", ent.Provenance, ent.Reason)
+				if err != nil {
+					out = append(out, unlockKeyHolder{label: "template " + ent.ID, path: path, readErr: errors.New(problem)})
+				} else {
+					out = append(out, unlockKeyHolder{label: "template " + ent.ID, path: path, raw: raw, problem: problem})
+				}
 				continue
 			}
-			raw, err := ent.ReadPrimary()
 			out = append(out, unlockKeyHolder{label: "template " + ent.ID, path: path, raw: raw, readErr: err})
 		}
 	}

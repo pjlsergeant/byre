@@ -311,3 +311,28 @@ func TestDevelopAgentPassChecksTheBudgetBeforeEachFile(t *testing.T) {
 		t.Fatalf("a spent budget must stop the pass before any file is tried (prompts %d):\n%s", *calls, out)
 	}
 }
+
+// A template the catalog marks invalid still has its block read: `where`
+// lists the key it names beside the catalog's problem, and finds it when
+// asked for that key.
+func TestUnlockKeyWhereReadsAnInvalidTemplatesBlock(t *testing.T) {
+	testPaths(t)
+	home := mustHome(t)
+	_, key := unlockTestKey(t, 1)
+	bad := filepath.Join(home, "templates", "broken", "template.config")
+	if err := hostopen.PlainMkdirAll(filepath.Dir(bad), 0o755, hostopen.TestHarness); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.AtomicWrite(bad, "[package]\nversion = 3\n\n"+credBlockWithNote(credIdentityA, credRecipientA, key.String())); err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string][]string{"all": nil, "filtered": {key.String()}} {
+		var out bytes.Buffer
+		if err := CredentialsUnlockKeyWhere(Streams{Out: &out, Err: &bytes.Buffer{}}, args); err != nil {
+			t.Fatal(err)
+		}
+		if got := out.String(); !strings.Contains(got, "template broken\t"+bad+"\t"+key.Fingerprint()) || !strings.Contains(got, "the catalog cannot load it") {
+			t.Fatalf("%s: the invalid template's key is not listed:\n%s", name, got)
+		}
+	}
+}
