@@ -404,13 +404,7 @@ func (m model) writeCredential(p pendingCredential, passphrase string, unlock Ch
 		m.env = append(append([]kvItem{}, m.env[:p.envIdx]...), m.env[p.envIdx+1:]...)
 	}
 	m.hostEnv = putAt(m.hostEnv, p.idx, kvItem{Key: p.key, Value: res.Row})
-	// The file just changed, by this editor's own hand: re-baseline, or the
-	// next ^s sees another session's write where its own is (drift, and the
-	// overwrite prompt with it). The bytes come from the write itself, taken
-	// under its lock -- a read from here would happen after the lock released,
-	// and a concurrent writer's bytes would become this session's baseline
-	// without ever being in its buffer.
-	m.saveBase, m.saveBaseErr = res.File, nil
+	m = m.adoptCredentialWrite(res.File, clean)
 	// The standing row follows the write: a first credential locked to a
 	// key names it from here on. A successful Set always leaves the file
 	// with an identity, minted or already there.
@@ -418,13 +412,6 @@ func (m model) writeCredential(p pendingCredential, passphrase string, unlock Ch
 		m.credUnlock = st
 	} else {
 		m.credUnlock = UnlockState{Block: true}
-	}
-	if clean {
-		// A buffer that was clean stays clean: the one change it just took is
-		// already on disk, WHOLE (the row and the rows it replaced), and a
-		// dirty-quit confirm over it would be a lie. A buffer that was already
-		// dirty stays dirty -- its OTHER edits are still unsaved.
-		m.savedSig = m.sig()
 	}
 	// The plaintext leaves the model with the form: the value input is not
 	// re-rendered after this, and holding it would keep a secret alive in a
@@ -924,6 +911,23 @@ func (m *model) clearCredRekeyInputs() {
 	}
 }
 
+// adoptCredentialWrite takes the bytes a credential write produced as the
+// editor's save baseline. The file just changed by this editor's own hand:
+// without the move the next ^s sees another session's drift where its own
+// write is, with the overwrite prompt. The bytes come from the write
+// itself, taken under its lock -- a read from here would come after the
+// lock released, and a concurrent writer's bytes would become the baseline
+// without ever being in the buffer. clean is whether the buffer was clean
+// before the write: such a buffer stays clean, since the change is already
+// on disk whole; a dirty one stays dirty, its other edits still unsaved.
+func (m model) adoptCredentialWrite(file []byte, clean bool) model {
+	m.saveBase, m.saveBaseErr = file, nil
+	if clean {
+		m.savedSig = m.sig()
+	}
+	return m
+}
+
 // writeRekey runs the rekey and folds the result into the working state. A
 // refused write (wrong passphrase, a file that moved) leaves the list
 // untouched; a successful one re-baselines saveBase from the bytes the
@@ -948,18 +952,7 @@ func (m model) writeRekey(current, newPw string) model {
 		return m.focusCredRekey(m.credRekeyFirst())
 	}
 	m.credRekeyCurrent, m.credRekeyNotes = nil, nil
-	clean := !m.dirty()
-	// The file just changed, by this editor's own hand: re-baseline, or
-	// the next ^s sees this write as another session's drift. The bytes
-	// come from the write itself, taken under its lock.
-	m.saveBase, m.saveBaseErr = res.File, nil
-	if clean {
-		// A buffer that was clean stays clean: the [credentials] block is
-		// not part of the buffer's rows, so the sig is unaffected, but the
-		// baseline still has to move or the next ^s sees this write as
-		// drift.
-		m.savedSig = m.sig()
-	}
+	m = m.adoptCredentialWrite(res.File, !m.dirty())
 	// A typed new passphrase removed the SSH unlock key in the same write;
 	// the standing row says so.
 	m.probeCredentialIdentity()

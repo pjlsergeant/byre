@@ -170,19 +170,6 @@ func (m model) onAgentProbe(msg agentProbeMsg) model {
 	return m
 }
 
-// adoptCredentialWrite takes the bytes a credential write produced as the
-// editor's new baseline, the way writeRekey does: the write was this
-// editor's own, so the next ^s must not see it as drift, and a buffer that
-// was clean stays clean (the [credentials] block is not part of its rows).
-func (m model) adoptCredentialWrite(file []byte) model {
-	clean := !m.dirty()
-	m.saveBase, m.saveBaseErr = file, nil
-	if clean {
-		m.savedSig = m.sig()
-	}
-	return m
-}
-
 // showCommand is `byre credentials unlock-key show`, spelled for this file.
 func (m model) showCommand() string {
 	return config.CredentialRepair(m.credentialFile(), "unlock-key show")
@@ -423,7 +410,7 @@ func (m model) writeUnlockKey(p UnlockKeyPlan, current string) model {
 		m.unlock.err = err.Error()
 		return m
 	}
-	m = m.adoptCredentialWrite(res.File)
+	m = m.adoptCredentialWrite(res.File, !m.dirty())
 	m.probeCredentialIdentity()
 	m.unlock.plan = nil
 	m.unlock.keyInput.SetValue("")
@@ -447,7 +434,7 @@ func (m model) removeUnlockKey() model {
 		m.unlock.err = err.Error()
 		return m
 	}
-	m = m.adoptCredentialWrite(res.File)
+	m = m.adoptCredentialWrite(res.File, !m.dirty())
 	m.probeCredentialIdentity()
 	if acts := m.unlockActions(); m.unlock.focus >= len(acts) {
 		m.unlock.focus = len(acts) - 1
