@@ -297,7 +297,7 @@ note.
 
 ## Commands
 
-All three take `--global` or `--layer <name>`, as the other credentials verbs
+`set`, `unset` and `show` take `--global` or `--layer <name>`, as the other credentials verbs
 do; the default target is the project config. A template file cannot be
 targeted, as with the other verbs. Agent bounds are the launch's (2s to
 connect and list, 60s per signature); a timeout or Ctrl-C writes nothing.
