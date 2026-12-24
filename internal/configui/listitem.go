@@ -139,7 +139,7 @@ func (m model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.status = "cannot inspect this file's credentials identity: " + m.credProbeErr
 			return m, nil
 		}
-		if !m.credHasIdentity {
+		if !m.credUnlock.Block {
 			return m, nil
 		}
 		return m.openCredUnlock()

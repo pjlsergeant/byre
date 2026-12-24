@@ -201,37 +201,8 @@ func TestDevelopAgentPassBudgetCoversTheConnection(t *testing.T) {
 		t.Fatalf("%v\n%s", err, errBuf.String())
 	}
 	out := errBuf.String()
-	if strings.Contains(out, "unlocked by SSH key") || !strings.Contains(out, "did not answer within") {
+	if strings.Contains(out, "unlocked by SSH key") || !strings.Contains(out, "ending the agent pass") {
 		t.Fatalf("150ms of listing and 200ms of signing must not fit a 300ms pass:\n%s", out)
-	}
-}
-
-// The launch-time facts render whether or not today's cascade still has
-// credential rows -- the box holds what it was handed then -- and take the
-// section label when they come first.
-func TestStatusLaunchCredentialFactsWithoutCurrentRows(t *testing.T) {
-	_, key := unlockTestKey(t, 1)
-	for name, tc := range map[string]struct {
-		rec  launchRecord
-		want string
-	}{
-		"new record": {launchRecord{CredentialUnlock: launchCredentialUnlocked, CredentialMethods: []launchCredentialMethod{{File: "project", Method: unlockBySSHKey, Key: key.Fingerprint()}}},
-			"unlocked at launch by: project config (SSH key " + key.Fingerprint() + ")"},
-		"old record": {launchRecord{CredentialUnlock: launchCredentialUnlocked}, "how each file was unlocked is not recorded"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			var info statusInfo
-			applyCredentialRecord(&info, &tc.rec)
-			var b bytes.Buffer
-			renderStatusTest(&b, info)
-			rows := statusRows(b.String())["Credentials"]
-			if len(rows) == 0 || !strings.HasPrefix(rows[0], "this box launched: unlocked") {
-				t.Fatalf("the launch line does not open the Credentials section:\n%s", b.String())
-			}
-			if page := strings.Join(rows, "\n"); !strings.Contains(page, tc.want) {
-				t.Fatalf("status missing %q:\n%s", tc.want, b.String())
-			}
-		})
 	}
 }
 

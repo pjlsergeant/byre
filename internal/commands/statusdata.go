@@ -105,8 +105,8 @@ type statusData struct {
 	// CredentialMethods is the running box's launch-time record of how each
 	// file's passphrase was obtained; CredentialUnlockNotes is what each
 	// cascade file with a block says today. Fingerprints, never a value.
-	CredentialMethods     []statusDataCredentialMethod `json:"credential_methods,omitempty"`
-	CredentialUnlockNotes []statusDataUnlockNote       `json:"credential_unlock_notes,omitempty"`
+	CredentialMethods     []launchCredentialMethod `json:"credential_methods,omitempty"`
+	CredentialUnlockNotes []credentialUnlockNote   `json:"credential_unlock_notes,omitempty"`
 	// CredentialError is why the rows could not be read at all. Emitted for
 	// the same reason the page renders its row: without it an unreadable
 	// cascade is a document indistinguishable from one declaring nothing.
@@ -286,19 +286,6 @@ type statusDataCredential struct {
 	Key    string `json:"key"`
 	Kind   string `json:"kind"`
 	Source string `json:"source"`
-}
-
-type statusDataCredentialMethod struct {
-	File   string `json:"file"`
-	Method string `json:"method"`
-	Key    string `json:"key,omitempty"`
-}
-
-type statusDataUnlockNote struct {
-	File   string `json:"file"`
-	Unlock string `json:"unlock,omitempty"`
-	Key    string `json:"key,omitempty"`
-	Error  string `json:"error,omitempty"`
 }
 
 type statusDataHostEnv struct {
@@ -485,12 +472,7 @@ func statusDataOf(s statusInfo) statusData {
 		}
 	}
 	d.CredentialUnlock = s.CredentialUnlock
-	for _, m := range s.CredentialMethods {
-		d.CredentialMethods = append(d.CredentialMethods, statusDataCredentialMethod(m))
-	}
-	for _, n := range s.CredentialUnlockNotes {
-		d.CredentialUnlockNotes = append(d.CredentialUnlockNotes, statusDataUnlockNote(n))
-	}
+	d.CredentialMethods, d.CredentialUnlockNotes = s.CredentialMethods, s.CredentialUnlockNotes
 	d.CredentialError = s.CredentialErr
 
 	for _, r := range s.HostEnv {

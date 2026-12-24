@@ -894,8 +894,8 @@ func TestEditorAdminMintsOnceAndWritesDecryptableRows(t *testing.T) {
 	var errBuf bytes.Buffer
 	a := &credentialAdmin{s: ttyStreams(&errBuf), t: projectCredTarget(p)}
 
-	if has, err := a.HasIdentity(); err != nil || has {
-		t.Fatalf("a fresh project config already claims an identity: %v %v", has, err)
+	if st, err := a.Unlock(); err != nil || st.Block {
+		t.Fatalf("a fresh project config already claims an identity: %v %v", st.Block, err)
 	}
 	res, err := a.Set(configui.CredentialWrite{Base: diskBase(t, a), Key: "STRIPE_KEY", Kind: credentials.KindEnv, Value: []byte("sk-live-1"), Passphrase: "pw"})
 	if err != nil {
@@ -931,8 +931,8 @@ func TestEditorAdminMintsOnceAndWritesDecryptableRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if has, err := a.HasIdentity(); err != nil || !has {
-		t.Fatalf("HasIdentity after the mint = %v %v", has, err)
+	if st, err := a.Unlock(); err != nil || !st.Block {
+		t.Fatalf("no block after the mint = %v %v", st.Block, err)
 	}
 	if _, err := a.Set(configui.CredentialWrite{Base: diskBase(t, a), Key: "TLS_CERT", Kind: credentials.KindFile, Value: []byte("-----BEGIN-----\n")}); err != nil {
 		t.Fatalf("second set: %v", err)
@@ -961,7 +961,7 @@ func TestEditorAdminMintsOnceAndWritesDecryptableRows(t *testing.T) {
 }
 
 // A write arriving with no passphrase for a file with no identity is ONE
-// situation: the editor asked HasIdentity at accept, was told yes, and the
+// situation: the editor asked Unlock at accept, was told yes, and the
 // file the write is based on has no block (the file changed after the
 // baseline and changed back before the write; any other move is drift). The refusal names that, because nobody
 // chose an empty passphrase here and "an empty passphrase is worthless" would

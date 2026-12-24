@@ -457,15 +457,12 @@ type model struct {
 	// credRekeyNotes say why the agent gave none.
 	credRekeyCurrent CheckedUnlockKey
 	credRekeyNotes   []string
-	// credHasIdentity/credProbeErr are probeCredentialIdentity's answer for
-	// the Env screen: whether this file's [credentials] block exists, or why
-	// byre could not tell. The item-editor notes and the list's rekey
-	// surface both read it.
-	credHasIdentity bool
-	credProbeErr    string
-	// credUnlock is the same probe's read of how the file unlocks: the
-	// Env list's standing row and the unlock page show it.
-	credUnlock UnlockState
+	// credUnlock/credProbeErr are probeCredentialIdentity's answer for the
+	// Env screen: whether this file's [credentials] block exists and how it
+	// unlocks, or why byre could not tell. The item-editor notes, the
+	// list's rekey surface, the standing row and the unlock page read it.
+	credUnlock   UnlockState
+	credProbeErr string
 
 	// The first-credential modal's other choice: an SSH unlock key instead
 	// of a typed passphrase. credPassOnChoice is focus on the choice row

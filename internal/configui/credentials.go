@@ -51,11 +51,6 @@ type CredentialAdmin interface {
 	// "layer:acme", "default") -- what a repair message passes to
 	// config.CredentialRepair so the verb it names targets this file.
 	File() string
-	// HasIdentity reports whether the file already carries a [credentials]
-	// block. False means the next Set MINTS one and needs a passphrase, and
-	// that Rekey has nothing to wrap — the Env screen hides the rekey
-	// surface rather than offering one that can only refuse.
-	HasIdentity() (bool, error)
 	// Set applies one accept to the file: encrypt the value, write its row,
 	// remove the rows the accept replaces, and (on a file's first credential)
 	// mint the identity that opens them -- all in ONE compare-and-swap
@@ -117,7 +112,10 @@ type CredentialAdmin interface {
 
 // UnlockState is how one file unlocks, as the file says it.
 type UnlockState struct {
-	Block  bool                  // the file carries a [credentials] block
+	// Block: the file carries a [credentials] block. Without one the next
+	// Set mints an identity and needs a passphrase, and rekey has nothing
+	// to wrap, so the Env screen hides it.
+	Block  bool
 	Key    credentials.UnlockKey // the SSH unlock key it names, when HasKey
 	HasKey bool
 	// Diagnostic is a present unlock_key that is not a usable key, with its
@@ -331,12 +329,12 @@ func (m model) commitCredentialRow(orig model, key string, moving bool) model {
 		p.idx = m.editIndex
 	}
 
-	has, err := m.creds.HasIdentity()
+	st, err := m.creds.Unlock()
 	if err != nil {
 		orig.itemErr = err.Error()
 		return orig
 	}
-	if !has {
+	if !st.Block {
 		// A file's FIRST credential mints its identity, and the passphrase
 		// that wraps it is a decision, not a form field: the modal explains
 		// what it opens and what forgetting it costs.
@@ -418,12 +416,9 @@ func (m model) writeCredentialWith(p pendingCredential, passphrase string, unloc
 	// and a concurrent writer's bytes would become this session's baseline
 	// without ever being in its buffer.
 	m.saveBase, m.saveBaseErr = res.File, nil
-	// A successful Set always leaves the file with an identity (minted or
-	// already there), so the Env list's rekey surface can appear without
-	// another probe.
-	m.credHasIdentity = true
 	// The standing row follows the write: a first credential locked to a
-	// key names it from here on.
+	// key names it from here on. A successful Set always leaves the file
+	// with an identity, minted or already there.
 	if st, err := m.creds.Unlock(); err == nil {
 		m.credUnlock = st
 	} else {
@@ -498,11 +493,11 @@ func (m model) envItemNotes() []string {
 	switch {
 	case m.credProbeErr != "":
 		notes = append(notes, "⚠ "+m.credProbeErr)
-	case !m.credHasIdentity && m.orphanCredentialRows() > 0:
+	case !m.credUnlock.Block && m.orphanCredentialRows() > 0:
 		// Same falsehood the modal refuses to tell, one screen earlier: rows
 		// are listed and the file has no identity for them.
 		notes = append(notes, "⚠ this file's credential rows have no identity — ^s asks for a new passphrase, which will not open them")
-	case !m.credHasIdentity:
+	case !m.credUnlock.Block:
 		notes = append(notes, "this file has no credentials yet — ^s asks for a new passphrase")
 	}
 	if editingCredential {
@@ -526,7 +521,7 @@ func credentialKindNote(sel int) string {
 // binding and its help are gone rather than present-and-refusing — a file
 // with no identity has nothing to wrap, and --global has no write path.
 func (m model) canRekey() bool {
-	return m.listField == fEnv && m.canWriteCredentials() && m.credHasIdentity
+	return m.listField == fEnv && m.canWriteCredentials() && m.credUnlock.Block
 }
 
 // probeCredentialIdentity asks, once per opening of the Env list or item
@@ -535,7 +530,7 @@ func (m model) canRekey() bool {
 // answer costs a file read and a parse, and the decision that matters (does
 // this write mint an identity) is taken again, freshly, at accept.
 func (m *model) probeCredentialIdentity() {
-	m.credHasIdentity, m.credProbeErr, m.credUnlock = false, "", UnlockState{}
+	m.credProbeErr, m.credUnlock = "", UnlockState{}
 	if !m.canWriteCredentials() {
 		return
 	}
@@ -544,7 +539,7 @@ func (m *model) probeCredentialIdentity() {
 		m.credProbeErr = err.Error()
 		return
 	}
-	m.credHasIdentity, m.credUnlock = st.Block, st
+	m.credUnlock = st
 }
 
 // orphanCredentialRows counts the credential rows this file carries that

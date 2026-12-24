@@ -226,14 +226,6 @@ func (a *credentialAdmin) Disclosure() string { return a.t.disclosure }
 
 func (a *credentialAdmin) File() string { return a.t.file }
 
-func (a *credentialAdmin) HasIdentity() (bool, error) {
-	f, err := readCredTarget(a.t)
-	if err != nil {
-		return false, err
-	}
-	return f.hasBlock, nil
-}
-
 // Set applies one editor accept, held to the editor's own drift baseline
 // (w.Base): the write's compare-and-swap is against those bytes, so a file
 // another writer changed since the editor last knew it is refused rather than

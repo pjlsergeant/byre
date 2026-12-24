@@ -261,7 +261,7 @@ func TestDevelopAgentPassIsBounded(t *testing.T) {
 	if err := develop(launchFake(p), ttyStreams(&errBuf), p, rv, false, CredentialAsk); err != nil {
 		t.Fatalf("%v\n%s", err, errBuf.String())
 	}
-	if !strings.Contains(errBuf.String(), "did not answer within") || ag.signCount(k2) != 0 {
+	if !strings.Contains(errBuf.String(), "ending the agent pass") || ag.signCount(k2) != 0 {
 		t.Fatalf("a timeout must end the pass before the next key (k2 asked %d):\n%s", ag.signCount(k2), errBuf.String())
 	}
 }
@@ -456,25 +456,25 @@ func TestUnlockKeySetThenLaunch(t *testing.T) {
 	}
 }
 
-// Status renders the record's methods as its own launch-time list, says an
-// older record's methods are not recorded, and shows what each file says
-// today; --data carries both at version 5.
+// Status renders the running box's launch-time unlock on ONE line -- with
+// or without today's credential rows, since the box holds what it was
+// handed then -- beside what each file says today; --data carries both.
 func TestStatusCredentialMethodsAndNotes(t *testing.T) {
 	_, key := unlockTestKey(t, 1)
+	methods := []launchCredentialMethod{{File: "project", Method: unlockBySSHKey, Key: key.Fingerprint()}}
 	info := statusInfo{
 		Credentials: []config.CredentialFile{{Label: "project", Rows: []config.EncryptedRow{{Key: "A", Kind: credentials.KindEnv}}}},
 		CredentialUnlockNotes: []credentialUnlockNote{
 			{File: "default", Unlock: unlockByPassphrase},
 			{File: "project", Unlock: unlockBySSHKey, Key: key.Fingerprint()},
 		},
+		CredentialUnlock:  launchCredentialUnlocked,
+		CredentialMethods: methods,
 	}
-	applyCredentialRecord(&info, &launchRecord{CredentialUnlock: launchCredentialUnlocked, CredentialMethods: []launchCredentialMethod{
-		{File: "project", Method: unlockBySSHKey, Key: key.Fingerprint()},
-	}})
 	var b bytes.Buffer
 	renderStatusTest(&b, info)
 	page := strings.Join(statusRows(b.String())["Credentials"], "\n")
-	for _, want := range []string{"unlocked at launch by: project config (SSH key " + key.Fingerprint() + ")", "global config unlock (today): passphrase", "project config unlock (today): names SSH key " + key.Fingerprint()} {
+	for _, want := range []string{"this box launched: unlocked by project config (SSH key " + key.Fingerprint() + ")", "global config unlock (today): passphrase", "project config unlock (today): names SSH key " + key.Fingerprint()} {
 		if !strings.Contains(page, want) {
 			t.Errorf("status missing %q:\n%s", want, page)
 		}
@@ -497,13 +497,18 @@ func TestStatusCredentialMethodsAndNotes(t *testing.T) {
 		t.Fatalf("data: methods %v notes %v", d["credential_methods"], d["credential_unlock_notes"])
 	}
 
-	// An older byre's record: unlocked, no methods.
-	old := statusInfo{Credentials: info.Credentials}
-	applyCredentialRecord(&old, &launchRecord{CredentialUnlock: launchCredentialUnlocked})
-	b.Reset()
-	renderStatusTest(&b, old)
-	page = strings.Join(statusRows(b.String())["Credentials"], "\n")
-	if !strings.Contains(page, "not recorded") || strings.Contains(page, "unlocked at launch by") {
-		t.Fatalf("an older record must say the methods are not recorded:\n%s", page)
+	for name, tc := range map[string]struct {
+		methods []launchCredentialMethod
+		want    string
+	}{
+		"new record": {methods, "this box launched: unlocked by project config"},
+		"old record": {nil, "this box launched: unlocked (how each file was unlocked is not recorded"},
+	} {
+		b.Reset()
+		renderStatusTest(&b, statusInfo{CredentialUnlock: launchCredentialUnlocked, CredentialMethods: tc.methods})
+		rows := statusRows(b.String())["Credentials"]
+		if len(rows) != 1 || !strings.HasPrefix(rows[0], tc.want) {
+			t.Errorf("%s, no current rows: want one line %q, got %q", name, tc.want, rows)
+		}
 	}
 }

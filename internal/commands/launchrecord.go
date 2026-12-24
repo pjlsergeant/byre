@@ -151,10 +151,11 @@ type launchRecord struct {
 	Credentials []launchCredential `toml:"credentials,omitempty"`
 }
 
+// launchCredentialMethod is also status --data's credential_methods entry.
 type launchCredentialMethod struct {
-	File   string `toml:"file"`
-	Method string `toml:"method"`
-	Key    string `toml:"key,omitempty"`
+	File   string `toml:"file" json:"file"`
+	Method string `toml:"method" json:"method"`
+	Key    string `toml:"key,omitempty" json:"key,omitempty"`
 }
 
 type launchCredential struct {

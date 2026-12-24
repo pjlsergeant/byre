@@ -47,7 +47,7 @@ type fakeCredAdmin struct {
 	rekeyBases []CredentialBase // the baseline each Rekey was held to
 	err        error            // the write path's refusal, when the test wants one
 	rekeyErr   error            // Rekey's refusal, when the test wants one
-	probeErr   error            // HasIdentity's refusal, when the test wants one
+	probeErr   error            // Unlock's refusal, when the test wants one
 	// concurrent runs INSIDE the write's window: after the bytes this write
 	// landed, before the editor takes its baseline. That is exactly where
 	// another session's write used to be adopted as this session's baseline,
@@ -64,7 +64,6 @@ func newFakeCredAdmin() *fakeCredAdmin {
 
 func (f *fakeCredAdmin) Disclosure() string            { return f.disclosure }
 func (f *fakeCredAdmin) File() string                  { return f.file }
-func (f *fakeCredAdmin) HasIdentity() (bool, error)    { return f.identity != nil, f.probeErr }
 func (f *fakeCredAdmin) mintedUnder() string           { return f.passphrase }
 func (f *fakeCredAdmin) row(key string) (string, bool) { r, ok := f.rows[key]; return r, ok }
 

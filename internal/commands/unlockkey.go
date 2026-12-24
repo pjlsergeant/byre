@@ -760,11 +760,11 @@ var whereCatalog = builtins.LoadCatalogRaw
 // it unlocks: by a typed passphrase, by naming an SSH key, or a diagnostic.
 // It is what the file SAYS -- the note is not checked until an unlock.
 type credentialUnlockNote struct {
-	File string // cascade label
+	File string `json:"file"` // cascade label
 	// Unlock is "passphrase" or "ssh-key"; empty with Error set.
-	Unlock string
-	Key    string // the fingerprint, for "ssh-key"
-	Error  string // a block that does not parse, or a malformed note
+	Unlock string `json:"unlock,omitempty"`
+	Key    string `json:"key,omitempty"`   // the fingerprint, for "ssh-key"
+	Error  string `json:"error,omitempty"` // a block that does not parse, or a malformed note
 }
 
 const (
@@ -920,15 +920,14 @@ func unlockByAgent(s Streams, groups []config.CredentialFile, open unlockedFiles
 		dataf(s.Err, "byre: asking your SSH agent for the passphrase (key %s, named by %s; Ctrl-C stops the launch, %s= skips this)\n",
 			escaped(keyWords(n.key, comment)), credentialFileName(n.by.Label), agentSocketEnv)
 		pw, out, err := sess.passphrase(n.key, end)
-		switch {
-		case out == agentTimedOut:
-			dataf(s.Err, "byre: the SSH agent did not answer within %s — ending the agent pass (an approval prompt may still be showing; its answer is discarded).\n", agentSignBound)
-			return nil
-		case out == agentBadSignature:
-			dataf(s.Err, "byre: the SSH agent returned a signature for key %s that does not verify — the agent is at fault.\n", n.key.Fingerprint())
-			continue
-		case err != nil:
-			dataf(s.Err, "byre: the SSH agent refused to sign with key %s (%v).\n", n.key.Fingerprint(), err)
+		if err != nil {
+			if out == agentTimedOut {
+				// An approval prompt may still be showing; its answer is
+				// discarded with the closed connection.
+				dataf(s.Err, "byre: %v — ending the agent pass.\n", agentFailure(n.key, out, err))
+				return nil
+			}
+			dataf(s.Err, "byre: %v.\n", agentFailure(n.key, out, err))
 			continue
 		}
 		// Each file is a key derivation, so the budget is checked before
@@ -964,7 +963,7 @@ func unlockByAgent(s Streams, groups []config.CredentialFile, open unlockedFiles
 				// The key's passphrase opened a sibling, so this file's note
 				// is what is wrong: its passphrase was changed another way.
 				dataf(s.Err, "byre: %s names SSH key %s, but that key's passphrase does not open it (its passphrase was changed another way) — %s\n",
-					credentialFileName(g.Label), n.key.Fingerprint(), escaped(unlockKeyStaleRepair(g.Label)))
+					credentialFileName(g.Label), n.key.Fingerprint(), escaped(unlockKeyRepair(g.Label)))
 				continue
 			}
 			saved := "the passphrase you saved"
@@ -977,15 +976,6 @@ func unlockByAgent(s Streams, groups []config.CredentialFile, open unlockedFiles
 		}
 	}
 	return nil
-}
-
-// unlockKeyStaleRepair is the repair a stale note names: drop the note, or
-// make it true again.
-func unlockKeyStaleRepair(file string) string {
-	if config.CredentialRepair(file, "") == config.TemplateCredentialRepair {
-		return config.TemplateCredentialRepair
-	}
-	return fmt.Sprintf("%s drops the note, or %s with the key makes it true again", config.CredentialRepair(file, "unlock-key unset"), config.CredentialRepair(file, "unlock-key set '<public key>'"))
 }
 
 // lockedFiles names the files still locked, attributed.
