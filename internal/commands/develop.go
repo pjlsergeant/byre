@@ -607,6 +607,7 @@ func prepareLaunchLocked(r engineRunner, s Streams, paths project.Paths, rv reso
 	// degrades (the box still launches; status falls back to the config).
 	rec := launchRecordOf(paths, rv, params, r.Engine(), imageRecord(r, s.Err, image, rv.cfg.Base))
 	rec.CredentialUnlock = creds.unlock
+	rec.CredentialMethods = creds.methods
 	rec.Credentials = creds.record
 	launchLabel, launchHash := recordLaunch(s.Err, paths, rec)
 	if launchLabel != "" {

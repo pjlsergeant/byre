@@ -94,6 +94,17 @@ type statusInfo struct {
 	// there is no live-state field).
 	Credentials      []config.CredentialFile
 	CredentialUnlock string
+	// CredentialMethods is how the running box's launch obtained each
+	// file's passphrase, straight from its record (the groups above are
+	// the CURRENT cascade's, so they cannot answer it).
+	// CredentialMethodsUnrecorded marks a record that says "unlocked" and
+	// carries no methods: an older byre wrote it, and status says so rather
+	// than guessing "passphrase" or "none".
+	CredentialMethods           []launchCredentialMethod
+	CredentialMethodsUnrecorded bool
+	// CredentialUnlockNotes is what each cascade file with a block says
+	// TODAY about how it unlocks, contributing a row or not.
+	CredentialUnlockNotes []credentialUnlockNote
 	// CredentialErr is why the credential rows could not be read at all —
 	// the cascade's file view, or a row within it. It is rendered as its own
 	// qualifier row: an empty Credentials section is how "no credentials
@@ -265,6 +276,7 @@ func Status(s Streams, projectDir string, opts StatusOptions) error {
 		// Compat warnings ride the same file walk the rows beside them
 		// describe (ADR 0050: one read feeds the surfaces).
 		info.CompatWarnings = config.FileWarnings(files)
+		info.CredentialUnlockNotes = credentialUnlockNotes(files)
 		if groups, gerr := config.EncryptedRows(files); gerr != nil {
 			info.CredentialErr = gerr.Error()
 		} else {
@@ -465,7 +477,7 @@ func statusSession(w io.Writer, info *statusInfo, paths project.Paths, configure
 				// This box's launch-time unlock outcome — recorded with
 				// the launch it belongs to, so a sibling worktree's
 				// unlock can never masquerade as this box's.
-				info.CredentialUnlock = rec.CredentialUnlock
+				applyCredentialRecord(info, rec)
 			}
 		} else {
 			// Not knowing the labels is not knowing there is no record.
@@ -1046,6 +1058,21 @@ func statusRowsOf(s statusInfo, tier statusTier) []statusRow {
 	}
 	if !firstCred && s.CredentialUnlock != "" {
 		row("", "this box launched: "+credentialUnlockLine(s.CredentialUnlock))
+		switch {
+		case len(s.CredentialMethods) > 0:
+			row("", "unlocked at launch by: "+credentialMethodsLine(s.CredentialMethods))
+		case s.CredentialMethodsUnrecorded:
+			row("", "how each file was unlocked is not recorded (an older byre launched this box)")
+		}
+	}
+	// What each file with a block says today, in list's words. A file can
+	// carry a block and no row, so this can be the section's first line.
+	for _, n := range s.CredentialUnlockNotes {
+		label := ""
+		if firstCred {
+			label, firstCred = "Credentials", false
+		}
+		row(label, credentialDisplay(n.File)+" unlock (today): "+n.words())
 	}
 
 	// Host-value passthrough (env_from_host, ADR 0026): the one deliberate
@@ -1895,4 +1922,13 @@ func exclusiveVolumeNames(vols []config.Volume) []string {
 		}
 	}
 	return out
+}
+
+// applyCredentialRecord copies the running box's launch-time unlock facts off
+// its record. A record that says "unlocked" with no methods was written by a
+// byre that did not record them: said as that, never read as "passphrase".
+func applyCredentialRecord(info *statusInfo, rec *launchRecord) {
+	info.CredentialUnlock = rec.CredentialUnlock
+	info.CredentialMethods = rec.CredentialMethods
+	info.CredentialMethodsUnrecorded = rec.CredentialUnlock == launchCredentialUnlocked && len(rec.CredentialMethods) == 0
 }

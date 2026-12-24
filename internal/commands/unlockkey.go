@@ -17,7 +17,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -673,4 +675,143 @@ func mintUnlockKeyIdentity(s Streams, t credTarget, key credentials.UnlockKey) (
 		return nil, "", err
 	}
 	return credentials.NewIdentity(pw)
+}
+
+// unlockByAgent is the launch's agent pass: before any prompt, ask the SSH
+// agent for the passphrase of each distinct key named by a file that is
+// still locked, in cascade order, and try it on the files naming that key.
+//
+// One connection, closed when the pass ends; the pass ends as soon as
+// nothing is locked or agentSignBound has passed in total. Agent trouble
+// never fails it -- each case is one line and the files stay locked for the
+// prompt (or, in ssh-agent mode, for the caller's refusal). A damaged
+// identity is different: tryPassphrase's real error stops the launch, as it
+// does for a typed passphrase.
+//
+// A key's passphrase is tried only on the files that name that key: the
+// passphrase is per key, so trying it elsewhere could only open a file by
+// accident, and byre would then say a file opened by a key it does not name.
+func unlockByAgent(s Streams, groups []config.CredentialFile, open unlockedFiles) error {
+	type namedKey struct {
+		key credentials.UnlockKey
+		by  config.CredentialFile // the root-most file naming it
+	}
+	var keys []namedKey
+	for _, g := range groups {
+		if open[g.Label] != nil || !g.Block.HasUnlockKey {
+			continue
+		}
+		if !slices.ContainsFunc(keys, func(n namedKey) bool { return n.key.Equal(g.Block.UnlockKey) }) {
+			keys = append(keys, namedKey{key: g.Block.UnlockKey, by: g})
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	sess, err := openAgentSession()
+	if err != nil {
+		dataf(s.Err, "byre: %v\n", err)
+		return nil
+	}
+	defer sess.close()
+	end := time.Now().Add(agentSignBound)
+	for _, n := range keys {
+		var naming []config.CredentialFile
+		for _, g := range groups {
+			if open[g.Label] == nil && g.Block.HasUnlockKey && g.Block.UnlockKey.Equal(n.key) {
+				naming = append(naming, g)
+			}
+		}
+		if len(naming) == 0 {
+			continue
+		}
+		if !time.Now().Before(end) {
+			dataf(s.Err, "byre: the SSH agent pass ran out of time (%s) — ending it.\n", agentSignBound)
+			return nil
+		}
+		comment, held := sess.holds(n.key)
+		if !held {
+			dataf(s.Err, "byre: SSH unlock key %s (named by %s) is not in your agent.\n", n.key.Fingerprint(), credentialDisplay(n.by.Label))
+			continue
+		}
+		dataf(s.Err, "byre: asking your SSH agent for the passphrase (key %s, named by %s; Ctrl-C stops the launch, %s= skips this)\n",
+			escaped(keyWords(n.key, comment)), credentialDisplay(n.by.Label), agentSocketEnv)
+		pw, out, err := sess.passphrase(n.key, end)
+		switch {
+		case out == agentTimedOut:
+			dataf(s.Err, "byre: the SSH agent did not answer within %s — ending the agent pass (an approval prompt may still be showing; its answer is discarded).\n", agentSignBound)
+			return nil
+		case out == agentBadSignature:
+			dataf(s.Err, "byre: the SSH agent returned a signature for key %s that does not verify — the agent is at fault.\n", n.key.Fingerprint())
+			continue
+		case err != nil:
+			dataf(s.Err, "byre: the SSH agent refused to sign with key %s (%v).\n", n.key.Fingerprint(), err)
+			continue
+		}
+		if err := tryPassphrase(pw, naming, open); err != nil {
+			return err
+		}
+		openedAny := false
+		var still []config.CredentialFile
+		for _, g := range naming {
+			u := open[g.Label]
+			if u == nil {
+				still = append(still, g)
+				continue
+			}
+			openedAny = true
+			u.method, u.key = unlockBySSHKey, n.key.Fingerprint()
+			by := n.key.Fingerprint()
+			if comment != "" {
+				by += " (" + outsideText(comment) + ")"
+			}
+			dataf(s.Err, "byre: %s credentials unlocked by SSH key %s\n", credentialDisplay(g.Label), escaped(by))
+		}
+		for _, g := range still {
+			if openedAny {
+				// The key's passphrase opened a sibling, so this file's note
+				// is what is wrong: its passphrase was changed another way.
+				dataf(s.Err, "byre: %s names SSH key %s, but that key's passphrase does not open it (its passphrase was changed another way) — %s\n",
+					credentialDisplay(g.Label), n.key.Fingerprint(), escaped(unlockKeyStaleRepair(g.Label)))
+				continue
+			}
+			saved := "the passphrase you saved"
+			if show := config.CredentialRepair(g.Label, "unlock-key show"); show != config.TemplateCredentialRepair {
+				saved = "the passphrase saved from `" + show + "`"
+			}
+			dataf(s.Err, "byre: the passphrase SSH key %s produces opened nothing that names it (%s): either the notes are wrong, or the agent no longer signs the same way twice — %s is the way in.\n",
+				n.key.Fingerprint(), credentialDisplay(g.Label), saved)
+			break
+		}
+	}
+	return nil
+}
+
+// unlockKeyStaleRepair is the repair a stale note names: drop the note, or
+// make it true again.
+func unlockKeyStaleRepair(file string) string {
+	if config.CredentialRepair(file, "") == config.TemplateCredentialRepair {
+		return config.TemplateCredentialRepair
+	}
+	return fmt.Sprintf("%s drops the note, or %s with the key makes it true again", config.CredentialRepair(file, "unlock-key unset"), config.CredentialRepair(file, "unlock-key set '<public key>'"))
+}
+
+// lockedFiles names the files still locked, attributed.
+func lockedFiles(groups []config.CredentialFile, open unlockedFiles) []string {
+	var out []string
+	for _, g := range groups {
+		if open[g.Label] == nil {
+			out = append(out, credentialAttribution(g))
+		}
+	}
+	return out
+}
+
+// credentialFileList names every contributing file.
+func credentialFileList(groups []config.CredentialFile) string {
+	names := make([]string, 0, len(groups))
+	for _, g := range groups {
+		names = append(names, credentialAttribution(g))
+	}
+	return strings.Join(names, ", ")
 }

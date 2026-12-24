@@ -120,11 +120,21 @@ type launchRecord struct {
 	// other outcome stops the launch, so no record is written for it.
 	// Status shows it and claims nothing about live in-box state (the
 	// design does not probe the box).
-	CredentialUnlock string        `toml:"credential_unlock,omitempty"`
-	Image            launchImage   `toml:"image"`
-	Network          launchNetwork `toml:"network"`
-	Binds            []launchBind  `toml:"binds"`
-	Ports            []launchPort  `toml:"ports"`
+	CredentialUnlock string `toml:"credential_unlock,omitempty"`
+	// CredentialMethods is how each contributing file's passphrase was
+	// obtained, in cascade order: File is the cascade label the credential
+	// entries use as their Source, Method "passphrase" or "ssh-key", Key the
+	// fingerprint of the key that produced it (ssh-key only). Never a
+	// value. It is what the pre-lock unlock did; a note another writer
+	// changed afterwards is not reflected. A record that says "unlocked"
+	// and lacks this field was written by an older byre, which status says
+	// rather than guessing. Older readers skip the unknown field, so the
+	// record version does not move.
+	CredentialMethods []launchCredentialMethod `toml:"credential_methods,omitempty"`
+	Image             launchImage              `toml:"image"`
+	Network           launchNetwork            `toml:"network"`
+	Binds             []launchBind             `toml:"binds"`
+	Ports             []launchPort             `toml:"ports"`
 	// Volumes are the named volumes as mounted. Name is the ENGINE's name (what
 	// byre told the engine); Decl is the declared name status renders, because
 	// a row reading `byre-proj-4f21bc-claude-state` answers a question nobody
@@ -139,6 +149,12 @@ type launchRecord struct {
 	// inject's own outcome is reported on stderr as it happens, never
 	// recorded as live state). Keys and outcomes only; values never.
 	Credentials []launchCredential `toml:"credentials,omitempty"`
+}
+
+type launchCredentialMethod struct {
+	File   string `toml:"file"`
+	Method string `toml:"method"`
+	Key    string `toml:"key,omitempty"`
 }
 
 type launchCredential struct {

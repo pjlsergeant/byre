@@ -44,7 +44,11 @@ import (
 // 4 (2026-10-04): `container.engine` names the engine holding a found box,
 // omitted when there is none. It can differ from `engine.name`, so a reader
 // acting on `container.id` must now take the engine from here.
-const StatusDataVersion = 4
+// 5 (2026-12-24): `credential_methods` -- how the running box's launch got
+// each file's passphrase (file, method, key), from its record -- and
+// `credential_unlock_notes` -- how each cascade file with a block says it
+// unlocks today (file, unlock, key, error). Both omitted when empty.
+const StatusDataVersion = 5
 
 type statusData struct {
 	Version int `json:"version"`
@@ -98,6 +102,11 @@ type statusData struct {
 	// probe the box. Values never appear anywhere in this document.
 	Credentials      []statusDataCredential `json:"credentials,omitempty"`
 	CredentialUnlock string                 `json:"credential_unlock,omitempty"`
+	// CredentialMethods is the running box's launch-time record of how each
+	// file's passphrase was obtained; CredentialUnlockNotes is what each
+	// cascade file with a block says today. Fingerprints, never a value.
+	CredentialMethods     []statusDataCredentialMethod `json:"credential_methods,omitempty"`
+	CredentialUnlockNotes []statusDataUnlockNote       `json:"credential_unlock_notes,omitempty"`
 	// CredentialError is why the rows could not be read at all. Emitted for
 	// the same reason the page renders its row: without it an unreadable
 	// cascade is a document indistinguishable from one declaring nothing.
@@ -277,6 +286,19 @@ type statusDataCredential struct {
 	Key    string `json:"key"`
 	Kind   string `json:"kind"`
 	Source string `json:"source"`
+}
+
+type statusDataCredentialMethod struct {
+	File   string `json:"file"`
+	Method string `json:"method"`
+	Key    string `json:"key,omitempty"`
+}
+
+type statusDataUnlockNote struct {
+	File   string `json:"file"`
+	Unlock string `json:"unlock,omitempty"`
+	Key    string `json:"key,omitempty"`
+	Error  string `json:"error,omitempty"`
 }
 
 type statusDataHostEnv struct {
@@ -463,6 +485,12 @@ func statusDataOf(s statusInfo) statusData {
 		}
 	}
 	d.CredentialUnlock = s.CredentialUnlock
+	for _, m := range s.CredentialMethods {
+		d.CredentialMethods = append(d.CredentialMethods, statusDataCredentialMethod(m))
+	}
+	for _, n := range s.CredentialUnlockNotes {
+		d.CredentialUnlockNotes = append(d.CredentialUnlockNotes, statusDataUnlockNote(n))
+	}
 	d.CredentialError = s.CredentialErr
 
 	for _, r := range s.HostEnv {

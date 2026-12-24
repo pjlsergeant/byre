@@ -269,7 +269,7 @@ foreground. First run onboards the project (creates its host-side config).`,
 	c.Flags().StringVarP(&agent, "agent", "a", "", `agent for THIS run: on a configured project, a one-off override (skill enabled for the run, nothing written); on a NEW project, seeds its config ("none" = agentless)`)
 	c.Flags().BoolVar(&sharedAuth, "shared-auth", false, `opt a NEW project's box into the chosen agent's shared credentials without the question (=false declines it; first run only)`)
 	c.Flags().BoolVar(&selfEdit, "self-edit", false, "mount this project's host-side store read-write so the agent can edit its own byre.config — a deliberate grant, applied on the next develop")
-	c.Flags().StringVar(&creds, "credentials", "", `how this launch gets credential passphrases: ask (default, prompts per config file), skip (launch deliberately without them), stdin (one passphrase per line)`)
+	c.Flags().StringVar(&creds, "credentials", "", `how this launch gets credential passphrases: ask (default, prompts per config file, after asking your SSH agent for files that name an SSH unlock key), skip (launch deliberately without them), stdin (one passphrase per line), ssh-agent (only from your SSH agent, terminal or not)`)
 	return c
 }
 
@@ -651,7 +651,7 @@ neither set, byre refuses rather than guessing.`,
 	c.Flags().StringVar(&path, "path", "", "create the worktree at an explicit path")
 	c.Flags().StringVarP(&agent, "agent", "a", "", "forward 'develop --agent' for the new session: the run-scoped agent override")
 	c.Flags().BoolVar(&selfEdit, "self-edit", false, "forward 'develop --self-edit' for the new session")
-	c.Flags().StringVar(&creds, "credentials", "", `forward 'develop --credentials' for the new session: ask|skip|stdin`)
+	c.Flags().StringVar(&creds, "credentials", "", "forward 'develop --credentials' for the new session: "+commands.CredentialModeList)
 	return c
 }
 

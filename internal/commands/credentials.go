@@ -78,7 +78,16 @@ const (
 	// CredentialStdin reads passphrase lines from stdin, each tried against
 	// every still-locked identity in file order.
 	CredentialStdin CredentialMode = "stdin"
+	// CredentialSSHAgent takes passphrases only from the SSH agent, for the
+	// files that name an SSH unlock key -- terminal or not -- and stops if
+	// anything stays locked. Not "agent": that word means the AI agent
+	// everywhere else in byre.
+	CredentialSSHAgent CredentialMode = "ssh-agent"
 )
+
+// CredentialModeList is the --credentials values, as every help line and the
+// parse refusal spell them.
+const CredentialModeList = "ask|skip|stdin|ssh-agent"
 
 // ParseCredentialMode maps the --credentials flag value; "" is the default.
 func ParseCredentialMode(v string) (CredentialMode, error) {
@@ -89,8 +98,10 @@ func ParseCredentialMode(v string) (CredentialMode, error) {
 		return CredentialSkip, nil
 	case CredentialStdin:
 		return CredentialStdin, nil
+	case CredentialSSHAgent:
+		return CredentialSSHAgent, nil
 	}
-	return "", fmt.Errorf("--credentials %q: want ask|skip|stdin", credentials.Echo(v))
+	return "", fmt.Errorf("--credentials %q: want %s", credentials.Echo(v), CredentialModeList)
 }
 
 // readPassphrase is the masked passphrase read, a seam so tests can answer
@@ -115,6 +126,10 @@ var readPassphrase = func(w io.Writer, prompt string) (string, error) {
 type unlockedFile struct {
 	id   *credentials.Identity
 	rows map[string]bool
+	// method is how the passphrase was obtained (unlockByPassphrase or
+	// unlockBySSHKey); key is the fingerprint of the key that produced it,
+	// for an SSH unlock key only.
+	method, key string
 }
 
 // unlockedFiles maps a cascade file's LABEL to its unlock. The label is unique
@@ -135,6 +150,10 @@ func credentialDisplay(label string) string {
 func credentialPlanLine(groups []config.CredentialFile) string {
 	parts := make([]string, 0, len(groups))
 	for _, g := range groups {
+		if g.Block.HasUnlockKey {
+			parts = append(parts, fmt.Sprintf("%s (%d, SSH key)", credentialDisplay(g.Label), len(g.Rows)))
+			continue
+		}
 		parts = append(parts, fmt.Sprintf("%s (%d)", credentialDisplay(g.Label), len(g.Rows)))
 	}
 	return "byre: unlocking credentials: " + strings.Join(parts, ", ")
@@ -171,12 +190,44 @@ func unlockCredentials(s Streams, mode CredentialMode, groups []config.Credentia
 		}
 	}
 	fmt.Fprintln(s.Err, credentialPlanLine(groups))
+	// A malformed note names no key: said once, and the file is prompted
+	// for like any other.
+	for _, g := range groups {
+		if g.Block.UnlockKeyDiagnostic != "" {
+			dataf(s.Err, "byre: %s: %s\n", credentialDisplay(g.Label), unlockKeyDiagnosticLine(g.Label, g.Block.UnlockKeyDiagnostic))
+		}
+	}
 	open := unlockedFiles{}
 	if mode == CredentialStdin {
+		// No agent pass: the caller chose the channel, and the box inherits
+		// byre's stdin, so passphrase lines byre had no reason to read would
+		// be read by the AI agent in the box.
 		return open, unlockFromStdin(s, groups, open)
 	}
+	namesKey := slices.ContainsFunc(groups, func(g config.CredentialFile) bool { return g.Block.HasUnlockKey })
+	if mode == CredentialSSHAgent {
+		if !namesKey {
+			return nil, fmt.Errorf("credentials: --credentials=ssh-agent, and no contributing file names an SSH unlock key (%s) — nothing was launched. Use --credentials=ask, stdin or skip", credentialFileList(groups))
+		}
+		if err := unlockByAgent(s, groups, open); err != nil {
+			return nil, err
+		}
+		if locked := lockedFiles(groups, open); len(locked) > 0 {
+			return nil, fmt.Errorf("credentials: --credentials=ssh-agent left %d file(s) locked (%s) — nothing was launched. Load their SSH unlock keys into your agent, or launch with --credentials=ask (prompt), stdin (one passphrase per line) or skip", len(locked), strings.Join(locked, ", "))
+		}
+		return open, nil
+	}
 	if !s.TTY {
-		return nil, fmt.Errorf("credentials: %d row(s) need a passphrase and there is no terminal to prompt on. Pipe the passphrases in with --credentials=stdin, or launch deliberately without them with --credentials=skip", countRows(groups))
+		// No agent contact: a launch with no terminal takes the agent only
+		// when asked to with the mode.
+		hint := ""
+		if namesKey {
+			hint = ", or take them from your SSH agent with --credentials=ssh-agent"
+		}
+		return nil, fmt.Errorf("credentials: %d row(s) need a passphrase and there is no terminal to prompt on. Pipe the passphrases in with --credentials=stdin%s, or launch deliberately without them with --credentials=skip", countRows(groups), hint)
+	}
+	if err := unlockByAgent(s, groups, open); err != nil {
+		return nil, err
 	}
 	for _, g := range groups {
 		if open[g.Label] != nil {
@@ -223,9 +274,18 @@ func unlockOneByPrompt(s Streams, g config.CredentialFile, groups []config.Crede
 // replace the identity — which means taking out the rows and the block that no
 // longer opens them, then setting them again (the same "re-set the values under
 // a new identity" the rekey notice speaks of).
+//
+// A file that names an SSH unlock key, and that `unlock-key show` can
+// target, also gets that command: with the key in an agent it prints the
+// passphrase.
 func refuseAfterAttempts(g config.CredentialFile) error {
-	return fmt.Errorf("credentials: wrong passphrase for %s after %d attempts — nothing was launched. `byre credentials rekey` cannot help here: it asks for this same passphrase first. If it is lost these values cannot be recovered — take the rows out (%s), delete that file's [credentials] block, and set them again under a new identity. To launch without these rows: --credentials=skip",
-		credentialAttribution(g), credPassphraseAttempts, config.CredentialRepair(g.Label, "unset "+g.Rows[0].Key))
+	show := ""
+	if g.Block.HasUnlockKey && config.CredentialRepair(g.Label, "") != config.TemplateCredentialRepair {
+		show = fmt.Sprintf(" This file names SSH unlock key %s: with that key in your agent, %s prints its passphrase.",
+			g.Block.UnlockKey.Fingerprint(), config.CredentialRepair(g.Label, "unlock-key show"))
+	}
+	return fmt.Errorf("credentials: wrong passphrase for %s after %d attempts — nothing was launched. `byre credentials rekey` cannot help here: it asks for this same passphrase first. If it is lost these values cannot be recovered — take the rows out (%s), delete that file's [credentials] block, and set them again under a new identity.%s To launch without these rows: --credentials=skip",
+		credentialAttribution(g), credPassphraseAttempts, config.CredentialRepair(g.Label, "unset "+g.Rows[0].Key), show)
 }
 
 // unlockFromStdin is the non-interactive mode: passphrase lines, each tried
@@ -303,7 +363,7 @@ func tryPassphrase(pw string, groups []config.CredentialFile, open unlockedFiles
 		if err == nil {
 			// The consented set is recorded HERE, where the identity is, and
 			// from the same pre-lock group the plan line counted.
-			open[g.Label] = &unlockedFile{id: id, rows: rowKeySet(g)}
+			open[g.Label] = &unlockedFile{id: id, rows: rowKeySet(g), method: unlockByPassphrase}
 			continue
 		}
 		if !errors.Is(err, credentials.ErrBadPassphrase) {
@@ -354,6 +414,9 @@ type credPayload struct {
 	manifest string            // the launcher's export map: "KEY kind" lines
 	record   []launchCredential
 	unlock   string // the record's unlock word
+	// methods is how each file's passphrase was obtained, in cascade order:
+	// what the pre-lock unlock did.
+	methods []launchCredentialMethod
 }
 
 // The record's unlock vocabulary. "unlocked" is a record-only word; a
@@ -392,6 +455,7 @@ func decryptCredentialsLocked(groups []config.CredentialFile, open unlockedFiles
 		if !g.HasBlock {
 			return credPayload{}, fmt.Errorf("credentials: %s lost its [credentials] block while develop waited for the setup lock — nothing was launched", credentialAttribution(g))
 		}
+		p.methods = append(p.methods, launchCredentialMethod{File: g.Label, Method: u.method, Key: u.key})
 		for _, row := range g.Rows {
 			// A file whose passphrase was entered opens every row in it,
 			// including one that landed after the plan line was printed. The
@@ -641,4 +705,19 @@ func stopCredentialsClosed(r sessionRunner, warn io.Writer, container string) {
 	if err := r.Stop(container); err != nil {
 		fmt.Fprintf(warn, "byre: stopping the box failed: %v — its own bounded wait ends the launch instead.\n", err)
 	}
+}
+
+// credentialMethodsLine renders the record's per-file unlock methods for the
+// status Credentials row: launch-time facts, in cascade order.
+func credentialMethodsLine(ms []launchCredentialMethod) string {
+	parts := make([]string, 0, len(ms))
+	for _, m := range ms {
+		switch m.Method {
+		case unlockBySSHKey:
+			parts = append(parts, fmt.Sprintf("%s (SSH key %s)", credentialDisplay(m.File), m.Key))
+		default:
+			parts = append(parts, fmt.Sprintf("%s (%s)", credentialDisplay(m.File), m.Method))
+		}
+	}
+	return strings.Join(parts, ", ")
 }
