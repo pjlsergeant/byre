@@ -555,3 +555,70 @@ func TestEncryptedRowsReservedKeyRemedyNamesTheFile(t *testing.T) {
 		}
 	}
 }
+
+// testUnlockKey is a fixed Ed25519 public key in its stored two-field form.
+const testUnlockKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAOhB7/zzhC+HXDdGOdLwJln5NYwm6UNXx3chmQSVTG4"
+
+func TestParseCredentialsBlockCarriesTheUnlockKey(t *testing.T) {
+	wrapped, recipient := mintIdentity(t, "pw")
+	raw := blockTOML(wrapped, recipient) + fmt.Sprintf("%s = %q\n", UnlockKeyField, testUnlockKey)
+	b, ok, err := ParseCredentialsBlock([]byte(raw))
+	if err != nil || !ok {
+		t.Fatalf("block: ok=%v err=%v", ok, err)
+	}
+	if !b.HasUnlockKey || b.UnlockKey.String() != testUnlockKey || b.UnlockKeyRaw != testUnlockKey || b.UnlockKeyDiagnostic != "" {
+		t.Fatalf("unlock key not carried: %+v", b)
+	}
+	// No note: nothing carried, nothing diagnosed.
+	b, _, _ = ParseCredentialsBlock([]byte(blockTOML(wrapped, recipient)))
+	if b.HasUnlockKey || b.UnlockKeyPresent || b.UnlockKeyDiagnostic != "" {
+		t.Fatalf("absent note read as present: %+v", b)
+	}
+}
+
+// A malformed unlock_key STRING is a carried diagnostic, never a parse
+// error: the block still opens with its passphrase, and the verbs that
+// repair the note must be able to read the file.
+func TestParseCredentialsBlockMalformedUnlockKeyIsADiagnostic(t *testing.T) {
+	wrapped, recipient := mintIdentity(t, "pw")
+	for name, note := range map[string]string{
+		"rsa":          "ssh-rsa AAAAB3NzaC1yc2E=",
+		"comment":      testUnlockKey + " me@laptop",
+		"empty":        "",
+		"escape":       "\x1b[31mred",
+		"not base64":   "ssh-ed25519 !!!",
+		"options":      `no-pty ` + testUnlockKey,
+		"one field":    "ssh-ed25519",
+		"wall of text": strings.Repeat("y", 500),
+	} {
+		raw := blockTOML(wrapped, recipient) + fmt.Sprintf("%s = %q\n", UnlockKeyField, note)
+		b, ok, err := ParseCredentialsBlock([]byte(raw))
+		if err != nil || !ok {
+			t.Errorf("%s: a malformed note made the block unreadable: ok=%v err=%v", name, ok, err)
+			continue
+		}
+		if string(b.Identity) != string(wrapped) || b.Recipient != recipient {
+			t.Errorf("%s: identity/recipient lost beside a malformed note", name)
+		}
+		if b.HasUnlockKey || !b.UnlockKeyPresent || b.UnlockKeyRaw != note {
+			t.Errorf("%s: note state wrong: %+v", name, b)
+		}
+		if !strings.Contains(b.UnlockKeyDiagnostic, "is not an SSH unlock key") {
+			t.Errorf("%s: diagnostic does not name the rule: %q", name, b.UnlockKeyDiagnostic)
+		}
+		if strings.Contains(b.UnlockKeyDiagnostic, "\x1b") || len(b.UnlockKeyDiagnostic) > 400 {
+			t.Errorf("%s: diagnostic repeats file text raw or unbounded: %q", name, b.UnlockKeyDiagnostic)
+		}
+	}
+}
+
+// A non-string unlock_key stays a parse error, as any mistyped key is.
+func TestParseCredentialsBlockNonStringUnlockKeyIsAParseError(t *testing.T) {
+	wrapped, recipient := mintIdentity(t, "pw")
+	for _, v := range []string{"3", "[\"a\"]", "{ a = 1 }"} {
+		raw := blockTOML(wrapped, recipient) + UnlockKeyField + " = " + v + "\n"
+		if _, _, err := ParseCredentialsBlock([]byte(raw)); err == nil || !strings.Contains(err.Error(), UnlockKeyField+" must be a string") {
+			t.Errorf("%s: want the string rule, got %v", v, err)
+		}
+	}
+}

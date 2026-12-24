@@ -365,7 +365,28 @@ func FormatEncryptedRow(kind credentials.Kind, blob []byte) (string, error) {
 type CredentialsBlock struct {
 	Identity  []byte // the wrapped identity blob, base64 in the file
 	Recipient string
+	// UnlockKeyRaw is unlock_key as the file holds it; UnlockKeyPresent
+	// says the key is there at all (an empty string is a malformed note,
+	// not an absent one). It
+	// is a NOTE, not a lock: it names the SSH key whose signature produces
+	// this file's passphrase, and that passphrase either opens the identity
+	// or does not. Review compares this raw value, so a malformed note that
+	// is the same on both sides is not a change.
+	UnlockKeyRaw     string
+	UnlockKeyPresent bool
+	// UnlockKey is the parsed note, valid when HasUnlockKey.
+	UnlockKey    credentials.UnlockKey
+	HasUnlockKey bool
+	// UnlockKeyDiagnostic is why a present unlock_key string is not a usable
+	// key, "" when it is (or is absent). A malformed note does not make the
+	// block unreadable: the identity still opens with the passphrase, and a
+	// parse error here would stop the launch and the very verbs that repair
+	// it before either could run.
+	UnlockKeyDiagnostic string
 }
+
+// UnlockKeyField is the [credentials] key naming a file's SSH unlock key.
+const UnlockKeyField = "unlock_key"
 
 // ParseCredentialsBlock reads the [credentials] table out of one config
 // file's bytes. ok is false when the file carries no block.
@@ -397,17 +418,23 @@ func ParseCredentialsBlock(raw []byte) (CredentialsBlock, bool, error) {
 		// the message below: k is file-sourced text, and the type refusal
 		// echoed it raw and unbounded (a pasted wall, or an ESC, onto the
 		// terminal a develop refusal prints to).
-		if k != "identity" && k != "recipient" {
-			return CredentialsBlock{}, false, fmt.Errorf("credentials: unknown key %q (want identity, recipient)", credentials.Echo(k))
+		if k != "identity" && k != "recipient" && k != UnlockKeyField {
+			return CredentialsBlock{}, false, fmt.Errorf("credentials: unknown key %q (want identity, recipient, %s)", credentials.Echo(k), UnlockKeyField)
 		}
+		// A non-string unlock_key stays a parse error like any other
+		// mistyped key: byre never writes one, and replacing a table or an
+		// array in place is document surgery no byre writer does.
 		s, ok := table[k].(string)
 		if !ok {
 			return CredentialsBlock{}, false, fmt.Errorf("credentials: %s must be a string", k)
 		}
-		if k == "identity" {
+		switch k {
+		case "identity":
 			identity = s
-		} else {
+		case "recipient":
 			b.Recipient = s
+		default:
+			b.UnlockKeyRaw, b.UnlockKeyPresent = s, true
 		}
 	}
 	if identity == "" || b.Recipient == "" {
@@ -421,7 +448,21 @@ func ParseCredentialsBlock(raw []byte) (CredentialsBlock, bool, error) {
 		return CredentialsBlock{}, false, fmt.Errorf("credentials: %w", err)
 	}
 	b.Identity = wrapped
+	if b.UnlockKeyPresent {
+		if k, err := credentials.ParseUnlockKeyNote(b.UnlockKeyRaw); err != nil {
+			b.UnlockKeyDiagnostic = UnlockKeyDiagnostic(b.UnlockKeyRaw, err)
+		} else {
+			b.UnlockKey, b.HasUnlockKey = k, true
+		}
+	}
 	return b, true, nil
+}
+
+// UnlockKeyDiagnostic is the carried diagnostic for a malformed unlock_key
+// string. The value is file text, so it is bounded and quoted (%q renders
+// any control byte visibly rather than sending it to the terminal).
+func UnlockKeyDiagnostic(raw string, err error) string {
+	return fmt.Sprintf("credentials: %s %q is not an SSH unlock key (%v)", UnlockKeyField, credentials.Echo(raw), err)
 }
 
 // CredentialFile is the winning encrypted rows ONE physical cascade file
