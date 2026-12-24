@@ -3,7 +3,8 @@
 Status: DESIGN, nothing built. Written 2026-12-24. Answers the TODO.md entry
 "SSH-agent-backed project credentials" (2026-09-08). Amends ADR 0057 when it
 ships; this file is deleted then. This one-lock design replaces an earlier
-two-lock draft that seven reviewers read; it has NOT been reviewed itself.
+two-lock draft that seven reviewers read. Five reviewers have read this
+version once; their findings are folded in and not re-checked.
 
 Labels used below, so nothing here hides where it came from:
 
@@ -56,7 +57,9 @@ happens to be askable through an SSH agent.
    prints the derived passphrase, for saving in a password manager. That is
    the way in where there is no agent (the phone).
 7. **[PETE] No terminal still stops**, unless the new mode
-   `--credentials=agent` is passed. A piped launch never contacts the agent.
+   `--credentials=agent` is passed. `--credentials=stdin` and `skip` never
+   contact the agent. (OPEN: the mode's name. "agent" means the AI agent
+   everywhere else in byre; `ssh-agent` would not collide.)
 8. **[PETE] The editor shows how a file unlocks, prominently**: a standing
    row on the Env screen and a page behind it.
 9. **[PETE] Built into byre.** No external age plugin. The idea is the one in
@@ -85,24 +88,43 @@ unlock_key = "ssh-ed25519 AAAAC3..."   # which key produces the passphrase
   options and no comment (the OpenSSH parser would accept both). It is not
   secret, and it is a NOTE, not a lock: it tells byre which key to ask, and
   the passphrase it yields either opens the file or does not.
-- **[CALL] A bad `unlock_key` does not make the block unreadable.** A value
-  that is not a string, or not a two-field Ed25519 public key: the block
-  still parses, with its `identity` and `recipient`, and carries one
+- **[CALL] A bad `unlock_key` string does not make the block unreadable.** A
+  string that is not a two-field Ed25519 public key: the block still
+  parses, with its `identity` and `recipient`, and carries one
   diagnostic string. Launch prints it and prompts; `unlock-key set` and
   `unlock-key unset` are the repair. The reason: `EncryptedRows` and
   `readCredTarget` fail on a block parse error before any unlock or repair
   runs [CODE], so a strict rule would stop a launch the passphrase can
   complete and leave only a hand edit as the repair. Everything else about
-  the table stays strict. This is permanent behaviour, not a compatibility
+  the table stays strict, and that includes an `unlock_key` that is not a
+  string at all (a table, an array): byre never writes one, replacing it
+  would need document surgery the config editor does not have [CODE:
+  tomldoc `SetKey`/`RemoveKey` work on a key's value, not a sub-table], and
+  it fails as loudly as any other malformed table does today. This is permanent behaviour, not a compatibility
   window (ADR 0049). The diagnostic never repeats file text raw
   (`credentials.Echo`, and byre's terminal escaping).
-- The table's decode is strict today (an unknown key is an error) [CODE]. So
-  a byre older than this feature refuses a file that carries `unlock_key`,
-  with "unknown key", wherever it parses the block: launch for a file that
-  contributes a row, the credentials verbs, review, status, the backup
-  preview. `config.Parse` drops the block and `backup --no-credentials`
-  removes the whole table without parsing it, so both are unaffected [CODE].
-  Loud, and the remedy is upgrading; accepted.
+- **Older byre.** The table's decode is strict today (an unknown key is an
+  error) [CODE], so a byre older than this feature cannot read a block that
+  carries `unlock_key`. What that does, by surface [CODE]:
+  - launch (for a file that contributes a row) and the credentials verbs:
+    refuse, naming the unknown key;
+  - `byre backup` without `--no-credentials`: fails, no archive is written
+    (`backup.CredentialState`); and an older byre cannot read or restore an
+    archive whose config carries the field (the archive reader derives the
+    same state);
+  - `byre credentials list` and `byre status`: degrade, showing the error and
+    carrying on;
+  - preset and restore review: one warning line; an interactive apply can go
+    on, `--yes` refuses;
+  - `config.Parse` and `backup --no-credentials`: unaffected.
+  The remedy is upgrading. The one that matters: a backup taken once a file
+  names a key needs this byre or newer to restore. Stated on the security
+  page and in CHANGES. Accepted [CALL].
+- **Editor-coverage guard.** The tests that hold every config key to a
+  reachable editor row walk `config.Config` [CODE:
+  `TestEveryConfigKeyHasAReachableRow`], which the `[credentials]` block is
+  deliberately not part of. A test arm is added for the block's keys, so
+  `unlock_key` cannot lose its row unnoticed.
 
 ## The derivation (a byte contract)
 
@@ -132,12 +154,20 @@ passphrase = lower-case RFC 4648 base32 of secret, no padding  (52 characters)
   namespace is OpenSSH's own domain separation: the blob cannot be an ssh
   login signature (those begin with a length-prefixed session id) or a git
   signature (namespace `git`).
-- **[TESTED]** against OpenSSH's agent with `x/crypto` v0.53: `Sign(...).Blob`
+- **[TESTED]** against OpenSSH's agent with `x/crypto` v0.53 and with
+  v0.45.0, the version `go.mod` pins today: `Sign(...).Blob`
   is 64 bytes and the marshalled signature 83; and the signature byre gets
   over this blob is byte-identical to the one inside `ssh-keygen -Y sign -n
   byre-credentials-unlock` output for the same message. So the signed blob
   has no version or algorithm field (those belong to the armored envelope
   `ssh-keygen` writes), and the `ssh-keygen` check exercises what byre sends.
+  The message is the exact bytes above, with no trailing newline.
+- **The signature is the secret, and stock tools can make it.** Anyone with
+  the agent can run that `ssh-keygen` command and hold the 64 bytes the
+  passphrase comes from; any local process can build the same request, and
+  the agent's prompt for it looks the same as byre's. A `.sig` file made that
+  way with a real unlock key IS the passphrase and must be treated as one.
+  byre's docs never show that command against a real key.
 - **[PETE, reported 2026-12-24]** `ssh-keygen -Y sign -n
   byre-credentials-unlock` against 1Password's agent, run twice, gives
   identical bytes. The forwarded-agent case is assumed included in that
@@ -148,7 +178,8 @@ passphrase = lower-case RFC 4648 base32 of secret, no padding  (52 characters)
   So the constants are permanent once shipped.
 
 `golang.org/x/crypto` moves from an indirect to a direct dependency (its `ssh`
-and `ssh/agent` packages).
+and `ssh/agent` packages); the contract test runs against whatever version
+the build pins.
 
 ## Launch
 
@@ -157,34 +188,53 @@ root-most first, trying each answer on every still-locked file [CODE:
 `tryPassphrase`].
 
 New: the agent pass. It runs after the existing no-block refusal and the plan
-line and before any prompt, over the distinct `unlock_key`s named by the
-contributing files, in cascade order. It uses one agent connection, closed
-when the pass ends, and returns no error: every failure is one stderr line.
-A file whose block carries the diagnostic has it printed once and names no
-key. The plan line marks files that name a key: `project (3, SSH key)`.
-[CALL]
+line and before any prompt. If no contributing file names a key, there is no
+pass: the agent is not contacted and nothing is printed. A file whose block
+carries the diagnostic has it printed once and names no key. The plan line
+marks files that name a key: `project (3, SSH key)`. [CALL]
 
-1. `SSH_AUTH_SOCK` unset or the socket does not connect: say `byre: no SSH
-   agent reachable`, end the pass. Connected but the key list fails or takes
-   more than 2s: say `byre: the SSH agent at <socket> did not answer` (a
-   forwarded socket gone stale looks like this), end the pass.
+The pass uses one agent connection, closed when it ends. It works through
+the distinct keys named by files that are STILL LOCKED, in cascade order, and
+ends as soon as nothing is locked or 60s have passed in total [CALL]. A
+key's passphrase is tried only on the files that name that key [CALL]: the
+passphrase is per key, so trying it elsewhere could only be an accident, and
+it would make byre report a file as opened by a key it does not name.
+
+Agent trouble never fails the pass: each case below is one stderr line and
+the files stay locked. A damaged file is different: `tryPassphrase` returns a
+real error for a corrupt or oversize identity [CODE], and that stops the
+launch with its own message in every mode, as it does today.
+
+1. `SSH_AUTH_SOCK` unset: say `byre: no SSH agent reachable`, end the pass.
+   Connecting and listing keys share one 2s deadline, set on the connection
+   (the agent client sets none itself): on failure or timeout say `byre: the
+   SSH agent at <socket> did not answer` (a forwarded socket gone stale looks
+   like this), end the pass.
 2. For each key: if the agent does not list it, say `byre: SSH unlock key
-   SHA256:... (named by <file>) is not in your agent`, next key.
+   SHA256:... (named by <file>) is not in your agent`, next key. `<file>` is
+   the root-most file naming it.
 3. Print `byre: asking your SSH agent for the passphrase (key SHA256:...
-   <comment>, named by <file>)` and request the signature, bounded at 60s
-   [CALL]. Ctrl-C cancels the launch as at a prompt.
-4. Refused or failed: one line, next key. Timed out: one line, end the pass
-   (nobody is answering); the connection is closed and a late answer
-   discarded. An approval prompt may be left showing on the user's side.
+   <comment>, named by <file>; Ctrl-C stops the launch, SSH_AUTH_SOCK= skips
+   this)` and request the signature. Ctrl-C cancels the launch as at a
+   prompt.
+4. Refused or failed: one line, next key. The 60s runs out: one line, end the
+   pass; the connection is closed and a late answer discarded. An approval
+   prompt may be left showing on the user's side.
 5. Signed but the signature does not verify against the key: the agent is at
    fault. Say so, name no repair, next key.
-6. Verified: derive the passphrase and hand it to `tryPassphrase`, which
-   tries it on every still-locked file. For each file it opens, print `byre:
-   <file> credentials unlocked by SSH key SHA256:... (<comment>)`.
-7. A file that names this key and is still locked: its passphrase is no
-   longer the key's (changed by hand, or the note is wrong). Warn, naming the
-   repair (`byre credentials unlock-key set` or `unset` for that file, with
-   `--global` or `--layer <name>` as `config.CredentialRepair` spells it).
+6. Verified: derive the passphrase and try it on the still-locked files that
+   name this key. For each it opens, print `byre: <file> credentials unlocked
+   by SSH key SHA256:... (<comment>)`.
+7. Some file naming this key is still locked after a verified signature:
+   - if the passphrase opened another file naming the key, this file's note
+     is wrong (its passphrase was changed by hand). Warn, naming the repair
+     for that file through `config.CredentialRepair` (which already gives
+     `--global`, `--layer <name>` and the template wording [CODE]):
+     `unlock-key unset`, or `unlock-key set` to make the note true again.
+   - if it opened none, either every note is wrong or the agent no longer
+     signs the same way twice (that it does is observed behaviour, not a
+     vendor promise). Say both, and that the passphrase saved from
+     `unlock-key show` is the way in.
 
 Each key is asked at most once per launch. An agent problem never stops a
 launch in the default mode: whatever is still locked gets the prompt.
@@ -199,7 +249,11 @@ Modes:
   names `--credentials=agent`.
 - `--credentials=agent` (new) [PETE]: the agent pass only, terminal or not.
   Anything still locked afterwards stops the launch, naming the files and
-  the other modes. It reads nothing from stdin.
+  the other modes; if no contributing file names a key, it stops saying
+  that, without contacting the agent. It reads nothing from stdin.
+- The mode list appears in more places than the launch: `ParseCredentialMode`
+  and its "want ask|skip|stdin" message, the `develop` and `worktree`
+  `--credentials` help, and the pinned commands page [CODE: cmd/byre/main.go].
 - `--credentials=stdin`: unchanged; no agent pass. The caller chose the
   channel. (Why not try the key first: the box inherits byre's stdin when it
   starts [CODE: runner.go hands `os.Stdin` to the attach], so passphrase
@@ -207,7 +261,8 @@ Modes:
 - `--credentials=skip`: unchanged; the agent is not contacted.
 - The out-of-attempts refusal says a lost passphrase makes the values
   unrecoverable [CODE: `refuseAfterAttempts`]. For a file that names a key
-  it adds that `unlock-key show` re-derives the passphrase.
+  and that `unlock-key show` can target (project, layer, global; not a
+  template), it adds that command, spelled by `config.CredentialRepair`.
 - To force a prompt for one launch: `SSH_AUTH_SOCK= byre develop`. [CALL]
 
 The consented row set is recorded as for any passphrase unlock, since it IS a
@@ -216,24 +271,44 @@ the setup lock, where the scrypt unwrap already happens [CODE].
 
 The launch record's `credential_unlock` keeps its two words [CODE:
 `credentialUnlockLine` reads anything but `unlocked` as "launched without
-credentials"]. A NEW field lists `{file, method, key}` in cascade order:
-`file` is the cascade label the record's credential entries use as their
-source; method is `passphrase` or `ssh-key`; `key` is the fingerprint,
-present only for `ssh-key`. Never a value. It is declared after the record's
-scalars, as the record's own comment requires [CODE]. Older readers skip
-unknown fields, so the record version does not move [CODE:
-`readLaunchRecord`]. `byre status` renders it as its own launch-time list,
+credentials"]. A NEW field, `credential_methods`, lists `{file, method,
+key}` in cascade order: `file` is the cascade label the record's credential
+entries use as their source; `method` is `passphrase` or `ssh-key`; `key` is
+the fingerprint of the key that produced the passphrase, present only for
+`ssh-key`. Never a value. It is what the pre-lock unlock did; a note changed
+by another writer after that is not reflected. It is declared after the
+record's last scalar and before its first table, as the record's own comment
+requires [CODE]. Older readers skip unknown fields, so the record version
+does not move [CODE: `readLaunchRecord`]. A record that says `unlocked` and
+has no `credential_methods` was written by an older byre: status says the
+methods are not recorded, never "passphrase" and never "none".
+
+`byre status` renders `credential_methods` as its own launch-time list,
 straight from the record, because the credential groups status shows come
 from the CURRENT cascade [CODE: status.go reads them with `EncryptedRows`].
-Separately, status shows how each file with a block unlocks today, in the
-words `byre credentials list` uses. `byre status --data` gains both lists
-and `StatusDataVersion` moves from 4 [CODE], with a CHANGES note.
+Separately it shows, per cascade file with a block, what the file says today,
+in the words `byre credentials list` uses. That needs a walk over every
+cascade file's block that does not exist yet: `EncryptedRows` skips files
+with no winning row and fails the whole cascade on one bad block [CODE]. A
+block that does not parse shows its error on that file's line. `byre status
+--data` gains `credential_methods` and `credential_unlock_notes`, omitted
+when empty, and `StatusDataVersion` moves from 4 to 5 [CODE], with a CHANGES
+note.
 
 ## Commands
 
 All three take `--global` or `--layer <name>`, as the other credentials verbs
-do; the default target is the project config. Agent bounds are the launch's
-(2s to list, 60s per signature); a timeout or Ctrl-C writes nothing.
+do; the default target is the project config. A template file cannot be
+targeted, as with the other verbs. Agent bounds are the launch's (2s to
+connect and list, 60s per signature); a timeout or Ctrl-C writes nothing.
+Every command byre tells the user to run is spelled by
+`config.CredentialRepair`, so it carries the flag for the file in question.
+
+**The public key argument.** What people paste is `ssh-ed25519 AAAA...
+comment` (that is what `ssh-add -L` and a `.pub` file hold). byre accepts it
+as one quoted argument or as two or three bare ones, drops the comment,
+refuses options and any other key type naming the reason, and stores the two
+fields.
 
 **`byre credentials unlock-key set <public key>`** -- make this file's
 passphrase the one the key produces.
@@ -244,22 +319,33 @@ passphrase the one the key produces.
    disclosure written for this command: it changes how the whole file opens,
    for every project the file reaches. (The existing disclosures speak of
    changing a value [CODE: `globalWriteDisclosure`, `layerWriteDisclosure`].)
-3. Check the pasted key: two-field Ed25519, held by the agent. Show its
-   fingerprint and the agent's comment. Request the signature TWICE and
-   compare; different bytes refuse the key as not repeatable. Verify. Derive.
-4. Get the file's CURRENT passphrase [CALL]: if the file already names a key
-   the agent holds, derive it from that; otherwise prompt (so a terminal is
-   needed only then).
-5. One compare-and-swap through the existing rekey path
-   (`writeCredentialRekey`, `writeCredTarget`) [CODE]: re-wrap the identity
-   under the derived passphrase and write `unlock_key`, together. The
-   identity does not change, so every value row stays byte-identical. All
-   agent and scrypt work happens before the file's lock is taken.
-6. Print one line saying to run `unlock-key show` once and save its output
-   in a password manager, because without it there is no way in where there
-   is no agent (pasting the SSH key at a prompt does nothing). The passphrase
-   is never printed unasked.
-7. When this replaced a different key, also say: if the old key may have
+3. Check the key: held by the agent. Show its fingerprint and the agent's
+   comment. Request the signature TWICE and compare; different bytes refuse
+   the key as not repeatable. Verify. Derive. (Two approvals, on an agent
+   that prompts per request; the help text says so.)
+4. If the derived passphrase already opens the file and the file already
+   names this key, say so and write nothing.
+5. Get the file's CURRENT passphrase [CALL], trying in order and stopping at
+   the first that opens it: the passphrase just derived (the file may already
+   be locked to it, with the note missing or wrong -- this is the way back
+   after `unset`); the one from the key the file names now, if the agent
+   holds it; a prompt. A wrong derived passphrase is not an error here, it is
+   the stale note this command repairs, and byre says so before prompting.
+   Only the prompt needs a terminal; without one the command stops, writing
+   nothing. A corrupt identity is fatal with its own message.
+6. One compare-and-swap [CODE: `writeCredentialRekey`, `writeCredTarget`]:
+   re-wrap the identity under the derived passphrase and write `unlock_key`,
+   together. `writeCredentialRekey` today writes `identity` and `recipient`
+   only (`setCredentialsBlock`); it gains the note as part of its one
+   mutation -- written here, removed by a typed rekey, left byte-for-byte
+   alone otherwise -- so the editor's rekey and the command's cannot differ.
+   The identity does not change, so every value row stays byte-identical.
+   All agent and scrypt work happens before the file's lock is taken.
+7. Say to run `unlock-key show` once and save its output in a password
+   manager: without it there is no way in where there is no agent, and if
+   the key is ever lost the values are lost with it (pasting the SSH key at
+   a prompt does nothing). The passphrase is never printed unasked.
+8. When this replaced a different key, also say: if the old key may have
    leaked together with a copy of this file, changing the key is not enough
    -- the identity is unchanged, so the old copy still opens with the old
    passphrase and decrypts values added later. The remedy is the existing
@@ -268,31 +354,41 @@ passphrase the one the key produces.
 
 **`byre credentials set KEY --unlock-key <public key>`** -- the same choice
 on a file's FIRST credential, where byre would otherwise ask for a new
-passphrase: steps 2 and 3, then the identity is minted under the derived
-passphrase with `unlock_key` in the same write. On a file that already has a
-block the flag is refused, naming `unlock-key set`. Without the flag, if
-another file in the cascade names a key, the new-passphrase prompt is
-preceded by one line offering the flag with that key. [CALL]
+passphrase: steps 2, 3 and 7, and the identity is minted under the derived
+passphrase with `unlock_key` in the same write. It keeps what minting says
+today: the "no credentials identity yet" line and the orphan-rows warning
+[CODE: `mintCredentialIdentity`, `credentials.OrphanRowsWarning`]. On a file
+that already has a block the flag is refused, naming `unlock-key set`.
 
 **`byre credentials unlock-key unset`** -- remove the note. The passphrase
-is unchanged and still opens the file when pasted; byre says so, and names
-`rekey` for changing it. Asks for nothing. Also the repair for a malformed
-`unlock_key`. On a file with no `unlock_key`, or no block, it says so, writes
-nothing and exits 0. [CALL]
+is unchanged and still opens the file when pasted; byre says so, says that
+`unlock-key set` with the same key brings the note back, and names `rekey`
+for changing the passphrase. Asks for nothing. Also the repair for a
+malformed `unlock_key` string. On a file with no `unlock_key`, or no block,
+it says so, writes nothing and exits 0. [CALL]
 
-**`byre credentials unlock-key show`** -- ask the agent, derive, print the
-passphrase alone on stdout. If it does not open the file, say so on stderr.
+**`byre credentials unlock-key show`** -- print the file's passphrase, for
+saving. It needs a readable block with a valid `unlock_key`; it asks the
+agent, derives, and CHECKS that the passphrase opens this file before
+printing anything. Then: the passphrase and a newline on stdout, exit 0.
+Anything else -- no block, no note, a malformed note, no agent, a refusal, a
+timeout, or a passphrase that does not open the file -- prints nothing on
+stdout, says why on stderr, and exits 1. What it prints is a secret that
+opens every file locked to that key: stderr says so, and not to run it
+where output is logged or recorded.
 
-**`byre credentials rekey`** [CALL] -- gains two behaviours on a file that
-names a key: the current passphrase comes from the agent when it can, and
-changing to a typed passphrase removes `unlock_key` in the same write, since
-the key no longer produces the file's passphrase.
+**`byre credentials rekey`** [CALL] -- on a file that names a key: the
+current passphrase comes from the agent when that opens the file, else the
+prompt, as in step 5; and choosing a new typed passphrase removes
+`unlock_key` in the same write and says so (even if the text typed is the
+derived passphrase: typed means byre stops asking the agent).
 
 **`byre credentials list`** adds one stderr line per cascade file that has a
-block, contributing a row or not: `unlock: passphrase`, `unlock: passphrase
-from SSH key SHA256:...`, or the diagnostic. The rows on stdout are
-unchanged, and the lines print even when the rows cannot be resolved (the
-command returns early today in that case [CODE]). [CALL]
+block, contributing a row or not: `unlock: passphrase`, `unlock: names SSH
+key SHA256:...`, or the diagnostic. "Names", because the note is not checked
+until an unlock. The rows on stdout are unchanged, and the lines print even
+when the rows cannot be resolved (the command returns early today in that
+case [CODE]). [CALL]
 
 ## Interactions with what exists
 
@@ -305,14 +401,17 @@ command returns early today in that case [CODE]). [CALL]
   value the file holds (the parsed block carries it; review does not decode
   the table a second time). It trips the `preset apply --yes` refusal (ADR
   0063), on a block with no rows too, and that is intended. A malformed
-  value that is the same on both sides is not a change and gives no line
-  [CALL]. The restore review shares the line. A whole block copied from
+  string that is the same on both sides is not a change and gives no line
+  [CALL]; where one side is malformed the line says so in place of a
+  fingerprint. The restore review shares the line. A whole block copied from
   another file is an identity replacement and gets that louder existing
   line.
-- **Outside text.** The key comment comes from whoever added the key to the
-  agent. Every printer bounds it and passes it through byre's terminal
-  escaping (P4). Comments are not stored, so `list`, status and the Env row
-  show the fingerprint alone.
+- **Outside text.** Two things byre prints come from outside it: the key
+  comment (whoever added the key to the agent wrote it) and the socket path
+  (from the environment). Both are bounded and passed through byre's terminal
+  escaping (P4). The comment appears on the launch lines, `unlock-key set`
+  and the editor's unlock page, which have just asked the agent; it is not
+  stored, so `list`, status and the Env row show the fingerprint alone.
 
 ## The editor
 
@@ -322,16 +421,27 @@ writes are held to the editor's drift baseline exactly as `Set` and `Rekey`
 are [CODE].
 
 - **A standing row at the top of the Env list**, whenever the file has a
-  block: `Unlock: passphrase`, `Unlock: passphrase from SSH key SHA256:...`,
-  or the diagnostic.
+  block: `Unlock: passphrase`, `Unlock: names SSH key SHA256:...`, or the
+  diagnostic.
 - **Enter opens the unlock page**: set or replace the key by pasting the
   public key, remove it, change the passphrase (today's rekey modal). It
   carries the dedicated-key sentence above the paste field and the
   cross-project disclosure for a layer or the global file. **`r`** on the Env
   list opens this page (it opens the rekey modal today).
 - **The first-credential passphrase modal** gains the choice: type a
-  passphrase, or paste an SSH public key. Where another file in the cascade
-  names a key, the field is pre-filled with it.
+  passphrase, or paste an SSH public key. The choice travels in its own
+  field of `CredentialWrite`, not in `Passphrase`: the seam reads a non-empty
+  `Passphrase` as "a passphrase was chosen" [CODE: `credentialAdmin.Set`].
+  After the write the modal gives the `unlock-key show` instruction (step 7).
+- **Suggesting a key (OPEN).** Decision 4 says a login key must never be one
+  keystroke from chosen. A project config can be written by its own box
+  under `--self-edit` [CODE: `projectCredTarget`], so a key named there must
+  never be pre-filled. Proposed: suggest only a key named by the global file
+  or a layer (the box cannot write those), shown as its fingerprint and file
+  with one key to accept; if they name different keys, suggest none. The
+  layer and global editors have no project cascade, so they suggest nothing.
+  The command line prints the same suggestion as one line before the
+  new-passphrase prompt.
 - **Agent work runs off the update loop**, as commands whose results come
   back as messages, with a cancel the page owns: the existing seam is called
   synchronously from the update handler [CODE], which would leave `esc`
@@ -351,8 +461,9 @@ the three editors (project, layer, global) shows its own file.
 
 ## What byre claims (ADR 0057 amendment)
 
-- **At rest.** "The passphrase is the protection" stays true, and a derived
-  passphrase is far stronger than a typed one. What is new: the passphrase
+- **At rest.** "The passphrase is the protection" stays true. A derived
+  passphrase is far harder to guess than a typed one, and no safer than the
+  key behind it. What is new: the passphrase
   can be had by anyone who can get ONE signature from an agent holding the
   key. So the claim is no stronger than how the private key is kept -- an
   unencrypted key file on the same disk or in the same backup opens the
@@ -360,13 +471,25 @@ the three editors (project, layer, global) shows its own file.
   disk access plus one agent request is enough, with no launch involved.
 - **One signature is the passphrase for good, for every file.** Whoever
   obtains it once can open every file whose passphrase came from that key,
-  on any machine, including files made later, until each is rekeyed to
-  another key. After a suspected leak: make a new key and `unlock-key set`
-  each file to it; and for any file a copy of which may have been taken,
+  on any machine, including files made later, until each is rekeyed to a
+  different passphrase. After a suspected leak: make a new key and
+  `unlock-key set` each file to it (byre has no list of every file on a
+  machine that names a key: the global file, each layer and each project are
+  checked one at a time with `byre credentials list` -- see "Not in this
+  cut"); and for any file a copy of which may have been taken,
   the existing remedy -- change the credentials at whoever issued them, take
   the rows out, delete the whole `[credentials]` block, and set the values
   again, which mints a new identity. The block outlives its last row by
   design [CODE, ADR 0057], so unsetting rows alone reuses the old identity.
+- **Losing the key loses the values.** A file locked to a key opens only
+  with that key or the saved passphrase. Lose both and nothing recovers it.
+  That the same key gives the same signature every time is how agents behave
+  today, not something their makers promise; if one stops, the saved
+  passphrase is the only way in. Hence the instruction to save it at setup.
+- **`unlock-key show` output is the secret itself**, on a terminal, in
+  scrollback, in whatever records the session.
+- **Files are linkable.** The public key in `unlock_key` shows which files
+  and backups share one passphrase.
 - **A copied block.** Someone who can read one config file and write another
   can copy the first file's block and encrypted rows into the second. One
   approval at the second's next launch delivers the first file's credentials
@@ -400,11 +523,14 @@ the three editors (project, layer, global) shows its own file.
   asked; the plan line and the "unlocked by SSH key" line are the only signs.
 - **A footnote [PETE].** Whoever writes a config file can put any Ed25519
   key in `unlock_key`, the user's login key included. The cost is one
-  approval prompt for a key the user did not choose; the passphrase it
-  yields opens nothing, and nothing leaves byre. The launch line names the
+  approval prompt for a key the user did not choose (none on a silent agent);
+  the passphrase it yields opens nothing unless the file also carries a
+  block locked to that key, which is the copied block above; nothing leaves
+  byre. The launch line names the
   file that asked.
-- **Launch delay.** An agent that connects and does not answer costs up to
-  2s, and an unanswered approval up to 60s, before the prompt appears.
+- **Launch delay.** An agent that does not answer costs up to 2s, and the
+  agent pass as a whole up to 60s, before the prompt appears. Nothing but
+  Ctrl-C (which stops the launch) or `SSH_AUTH_SOCK=` cuts that short.
 - **Not defended, unchanged:** the AI agent reading the credentials it is
   handed, the user's own mounts, integrity of the config files.
 
@@ -426,12 +552,14 @@ passphrase for good, so an approval for this key should never be routine."
 - Windows named-pipe agents. Unix socket only; elsewhere byre says no agent
   is reachable and prompts.
 - Showing the passphrase inside the editor.
+- A command listing every file on the machine that names a given key.
+- A keystroke that abandons the agent wait and goes straight to the prompt.
 
 ## Tests
 
 - Unit, with an in-process agent (`agent.NewKeyring`): the byte contract;
   `unlock-key set` then a launch; each launch step 1-7 by its identifying
-  fragment; refusal of `sk-*`, RSA, ECDSA and commented or optioned keys,
+  fragment; refusal of `sk-*`, RSA, ECDSA and optioned keys (a comment is dropped),
   naming the rule; an agent that returns different signatures refused at
   set; a malformed `unlock_key` gives the diagnostic, never a parse error,
   and the file still launches by prompt.
@@ -449,7 +577,21 @@ passphrase for good, so an approval for this key should never be routine."
   block; the flag refused on a file with one.
 - `rekey` to a typed passphrase removes `unlock_key`; `unlock-key unset`
   leaves the passphrase working; a stale `unlock_key` warns and prompts.
-- `unlock-key show` prints exactly the passphrase the launch derives.
+- `unlock-key show` prints exactly the passphrase the launch derives, with a
+  newline, exit 0; and prints nothing with exit 1 for no block, no note, a
+  malformed note, a refusal, and a passphrase that does not open the file.
+- `unlock-key set` on a stale note falls back to the prompt and repairs it;
+  after `unset`, `set` with the same key needs no prompt; `set` with the key
+  already in force writes nothing.
+- A key's passphrase is not tried on a file that names another key or none;
+  a key no locked file names is not asked for; the pass stops at 60s total.
+- A corrupt identity stops the launch with its own message in `ask` and
+  `agent` modes.
+- A template file naming a key: launch works; repair text is the template's.
+- `set KEY --unlock-key` keeps the orphan-rows warning and gives the save
+  instruction.
+- The block's keys are covered by the editor-coverage arm.
+- An escape sequence in the socket path.
 - The launch record with files opened by different methods, and an old
   record without the field; `status --data` at its new version.
 - Preset review: `unlock_key` appearing, changing, vanishing; a block with no
