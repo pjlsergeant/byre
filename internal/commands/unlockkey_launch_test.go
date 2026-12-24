@@ -76,7 +76,7 @@ func TestDevelopSSHAgentModeLaunchesWithNoTerminal(t *testing.T) {
 		t.Fatalf("ssh-agent launch: %v\n%s", err, errBuf.String())
 	}
 	out := errBuf.String()
-	for _, want := range []string{"unlocking credentials: project (1, SSH key)", "asking your SSH agent for the passphrase", "project config credentials unlocked by SSH key " + key.Fingerprint() + " (unlock@test)"} {
+	for _, want := range []string{"unlocking credentials: project config (1, SSH key)", "asking your SSH agent for the passphrase", "project config credentials unlocked by SSH key " + key.Fingerprint() + " (unlock@test)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("launch output missing %q:\n%s", want, out)
 		}

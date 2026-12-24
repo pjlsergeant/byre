@@ -324,7 +324,7 @@ func CredentialsUnlockKeySet(s Streams, projectDir string, keyArgs []string, glo
 	if _, err := writeUnlockKeySet(s, t, p); err != nil {
 		return err
 	}
-	dataf(s.Err, "byre: the %s (%s) now unlocks with SSH key %s. The identity is unchanged, so every value row is untouched.\n", t.label, t.path, key.Fingerprint())
+	dataf(s.Err, "byre: the %s (%s) now unlocks with SSH key %s.\n", t.label, t.path, key.Fingerprint())
 	fmt.Fprintf(s.Err, "byre: %s\n", credentials.SaveUnlockPassphraseInstruction(config.CredentialRepair(t.file, "unlock-key show")))
 	if r := p.Replaced(); r != "" {
 		dataf(s.Err, "byre: %s\n", credentials.UnlockKeyReplacedWarning(r))

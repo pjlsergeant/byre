@@ -185,7 +185,7 @@ can mint a correctly-bound blob, and that is stated rather than fought.
    passphrase is spent on it -- one rule, `DeliversCredential`, spelled once and
    asked by every surface that counts credentials.
 2. Print the plan line before asking for anything --
-   `unlocking credentials: default (2), layer acme (1), project (3)` --
+   `unlocking credentials: global config (2), layer acme (1), project config (3)` --
    so a user knows how many passphrases they are about to be asked for. Then
    prompt per contributing file, root-most first. Each entered passphrase is
    first tried against every still-locked identity, because people reuse them;

@@ -927,8 +927,10 @@ a copy.`,
 	rekey := &cobra.Command{
 		Use:   "rekey",
 		Short: "Rotate one config file's credentials passphrase (the identity is unchanged).",
-		Long: `Re-wrap one file's credentials identity under a new passphrase. The
-identity itself does not rotate, so every value row stays byte-identical.`,
+		Long: `Re-wrap one file's credentials identity under a new typed passphrase. The
+identity does not rotate, so every value row stays byte-identical. On a file
+locked to an SSH unlock key, byre asks the agent for the current passphrase,
+and the typed new one removes the key's note (unlock_key).`,
 		Args: noArgsU,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := oneFile(cmd, rekeyGlobal, rekeyLayer); err != nil {
@@ -963,16 +965,13 @@ func unlockKeyCmd(dir string, s commands.Streams, oneFile func(*cobra.Command, b
 		Use:   "unlock-key",
 		Short: "Unlock a config file's credentials with an SSH key in your agent instead of a typed passphrase.",
 		Long: `An SSH unlock key produces a config file's credentials passphrase: byre asks
-your SSH agent to sign a fixed request with one Ed25519 key and turns the
-signature into a long passphrase. Same key, same passphrase, every time. The
-file still has one lock, that passphrase: where no agent is reachable, paste
-it at the prompt (unlock-key show prints it, for saving in a password
-manager).
+your SSH agent to sign a fixed request with an Ed25519 key, and the signature
+becomes the passphrase -- the same every time. The file still has one lock,
+that passphrase; without an agent, paste it at the prompt.
 
 ` + credentials.DedicatedKeySentence + `
 
-set, unset and show take --global or --layer <name>, as the other
-credentials verbs do; where takes neither.`,
+set, unset and show take --global or --layer <name>; where takes neither.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return usageError("usage: byre credentials unlock-key set|unset|show|where")
@@ -983,18 +982,11 @@ credentials verbs do; where takes neither.`,
 	set := &cobra.Command{
 		Use:   "set <public key>",
 		Short: "Make one config file's passphrase the one an SSH key produces (the identity is unchanged).",
-		Long: `Make one config file's credentials passphrase the one an Ed25519 SSH key
-produces, and record the key in the file (unlock_key) so byre knows which to
-ask. Paste the public key as 'ssh-add -L' prints it, quoted or bare; the
-comment is dropped.
-
-byre asks your agent to sign twice, to check the key signs the same way each
-time -- two approvals on an agent that asks per request. It then needs the
-file's current passphrase: the key's own (if the file is already locked to
-it), the one the key the file names now produces, or a prompt. The identity
-does not change, so every value row stays byte-identical.
-
-` + credentials.DedicatedKeySentence,
+		Long: `Make one config file's passphrase the one an SSH key produces, and record
+the key in the file (unlock_key). Paste the public key as 'ssh-add -L' prints
+it. The agent signs twice, to check the key signs the same way each time; to
+re-wrap the identity byre then needs the file's current passphrase, which it
+asks the agent for when it can and prompts for otherwise.`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) < 1 || len(args) > 3 {
 				return usageError("usage: byre credentials unlock-key set '<public key>' [--global | --layer <name>]")
@@ -1013,10 +1005,8 @@ does not change, so every value row stays byte-identical.
 	unset := &cobra.Command{
 		Use:   "unset",
 		Short: "Stop asking the SSH agent for one config file's passphrase (the passphrase is unchanged).",
-		Long: `Remove the file's unlock_key. The passphrase is unchanged and still opens
-the file when pasted at the prompt; 'unlock-key set' with the same key brings
-the note back, and 'rekey' changes the passphrase. Also the repair for a
-malformed unlock_key.`,
+		Long: `Remove the file's unlock_key, a malformed one included. The passphrase is
+unchanged and still opens the file at the prompt; 'rekey' changes it.`,
 		Args: noArgsU,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := oneFile(cmd, unsetGlobal, unsetLayer); err != nil {
@@ -1030,11 +1020,9 @@ malformed unlock_key.`,
 	show := &cobra.Command{
 		Use:   "show",
 		Short: "Print the passphrase an SSH unlock key produces for one config file, for saving in a password manager.",
-		Long: `Ask your SSH agent for the file's passphrase, check that it opens the file,
-and print it on stdout. That is the way in where there is no agent. What it
-prints is a secret that opens every file locked to that key: do not run it
-where output is logged or recorded. Anything but success prints nothing on
-stdout and exits 1.`,
+		Long: `Print the file's passphrase on stdout, after checking it opens the file --
+the way in where there is no agent. It opens every file locked to that key:
+do not run it where output is logged. Any failure prints nothing on stdout.`,
 		Args: noArgsU,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := oneFile(cmd, showGlobal, showLayer); err != nil {
@@ -1048,10 +1036,9 @@ stdout and exits 1.`,
 	where := &cobra.Command{
 		Use:   "where [<public key>]",
 		Short: "List every config file on this machine that names an SSH unlock key (read-only).",
-		Long: `List the global config, every layer, every stored project's config, and
-templates that name an SSH unlock key: label, path, and the key's
-fingerprint. With a public key, only the files naming that key. A file byre
-cannot read is listed as such. Asks the agent nothing.`,
+		Long: `List every config file on this machine that names an SSH unlock key, with
+its fingerprint; with a public key, only the files naming it. A file byre
+cannot read is listed as such.`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 3 {
 				return usageError("usage: byre credentials unlock-key where ['<public key>']")

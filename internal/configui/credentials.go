@@ -694,11 +694,18 @@ func (m model) viewCredPass() string {
 	} else {
 		b.WriteString("This file holds no credentials yet.\n\n")
 	}
-	b.WriteString("The passphrase you choose here wraps the key that opens every\n" +
-		"credential in THIS file, and byre asks for it when a box that needs\n" +
-		"one launches.\n\n" +
-		"There is no recovery: a forgotten passphrase means unsetting each row\n" +
-		"and setting its value again.\n\n")
+	if m.credPassUseKey {
+		for _, l := range wrapTo("The SSH key you choose here produces the passphrase that opens every credential in THIS file. Save that passphrase once it is set: lose the key without it and the values are lost.", m.width) {
+			b.WriteString(l + "\n")
+		}
+		b.WriteString("\n")
+	} else {
+		b.WriteString("The passphrase you choose here wraps the key that opens every\n" +
+			"credential in THIS file, and byre asks for it when a box that needs\n" +
+			"one launches.\n\n" +
+			"There is no recovery: a forgotten passphrase means unsetting each row\n" +
+			"and setting its value again.\n\n")
+	}
 	if d := m.credentialDisclosure(); d != "" {
 		b.WriteString(warnStyle.Render("⚠ "+d) + "\n\n")
 	}

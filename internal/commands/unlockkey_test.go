@@ -337,7 +337,7 @@ func TestUnlockKeySetReplacingAKeyTakesTheCurrentPassphraseFromTheOldKey(t *test
 	if v, _ := openCredRow(t, path, derivedFor(t, newPriv, newKey), "STRIPE_KEY"); string(v) != "sk-live-1" {
 		t.Fatal("the new key's passphrase must open the file")
 	}
-	if !strings.Contains(errBuf.String(), "this replaced SSH key "+oldKey.Fingerprint()) || !strings.Contains(errBuf.String(), "changing the key is not enough") {
+	if !strings.Contains(errBuf.String(), credentials.UnlockKeyReplacedWarning(oldKey.Fingerprint())) {
 		t.Fatalf("the replaced-key leak note is missing: %s", errBuf.String())
 	}
 }

@@ -560,7 +560,7 @@ func TestUnlockPageSaysWhenNoAgentIsReachable(t *testing.T) {
 	if !bytes.Equal(removed.saveBase, onDisk(t, admin)) {
 		t.Fatal("remove did not re-baseline")
 	}
-	if !strings.Contains(removed.unlock.info, "passphrase is unchanged") {
+	if !strings.Contains(removed.unlock.info, "passphrase still opens this file") {
 		t.Fatalf("info = %q, want what remove leaves", removed.unlock.info)
 	}
 	// The remove row is gone with the note; focus sits on what replaced it,
@@ -691,7 +691,7 @@ func TestFirstCredentialCanBeLockedToAPastedKey(t *testing.T) {
 	if !m.credPassUseKey || !m.credPassOnChoice {
 		t.Fatalf("up, right: useKey=%v onChoice=%v", m.credPassUseKey, m.credPassOnChoice)
 	}
-	if v := m.viewCredPass(); !shows(v, credentials.DedicatedKeySentence) {
+	if v := m.viewCredPass(); !shows(v, credentials.DedicatedKeySentence) || shows(v, "There is no recovery") {
 		t.Fatalf("the SSH-key choice does not carry the dedicated-key sentence:\n%s", v)
 	}
 	m, _ = press(t, m, keyTab)

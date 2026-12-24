@@ -54,21 +54,20 @@ const (
 
 // DedicatedKeySentence is said wherever an SSH unlock key is chosen. byre
 // cannot check that a key is dedicated, so this is disclosure, not a gate.
-const DedicatedKeySentence = "Use an SSH key made only for this: in no authorized_keys, and kept in a password manager or passphrase-protected. One signature from it yields this passphrase for good, so an approval for this key should never be routine."
+const DedicatedKeySentence = "Use an SSH key made only for this, in no authorized_keys: one signature from it is this passphrase for good, so approving it should never be routine."
 
 // SaveUnlockPassphraseInstruction is what follows every write that locks a
 // file to an SSH unlock key. show is the `unlock-key show` command for that
 // file, spelled with its --global or --layer flag.
 func SaveUnlockPassphraseInstruction(show string) string {
-	return fmt.Sprintf("run `%s` once and save its output in a password manager: without it there is no way in where there is no SSH agent, and if the key is ever lost the values are lost with it (pasting the SSH key at a prompt does nothing).", show)
+	return fmt.Sprintf("run `%s` once and save its output in a password manager: it is the way in without an SSH agent, and losing the key loses the values.", show)
 }
 
-// UnlockKeyReplacedWarning is what follows a write that replaced one SSH
-// unlock key with another: the identity is unchanged, so a leaked copy of
-// the file still opens with the old key's passphrase. old is the replaced
-// key's fingerprint.
+// UnlockKeyReplacedWarning follows a write that replaced one SSH unlock key
+// with another: the identity is unchanged, so a leaked copy of the file
+// still opens with the old key's passphrase.
 func UnlockKeyReplacedWarning(old string) string {
-	return fmt.Sprintf("this replaced SSH key %s. If that key may have leaked together with a copy of this file, changing the key is not enough: the identity is unchanged, so the old copy still opens with the old passphrase and decrypts values added later. Change the credentials at their issuer, remove the rows and the [credentials] block, and set them again.", old)
+	return fmt.Sprintf("replacing SSH key %s does not revoke it: a leaked copy of this file still opens with its passphrase. After a leak, change the credentials at their issuer and set them under a new identity.", old)
 }
 
 // UnlockKey is one Ed25519 public key named as a file's SSH unlock key.

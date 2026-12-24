@@ -399,7 +399,7 @@ func (m model) writeUnlockKey(p UnlockKeyPlan, current string) model {
 	m.unlock.stage = unlockDone
 	m.unlock.err, m.unlock.info = "", ""
 	m.unlock.done = []string{
-		"This file now unlocks with SSH key " + keyNamed(p) + ". The identity is unchanged, so every value row is untouched.",
+		"This file now unlocks with SSH key " + keyNamed(p) + ".",
 		credentials.SaveUnlockPassphraseInstruction(m.showCommand()),
 	}
 	if r := p.Replaced(); r != "" {
@@ -419,13 +419,13 @@ func (m model) removeUnlockKey() model {
 	if acts := m.unlockActions(); m.unlock.focus >= len(acts) {
 		m.unlock.focus = len(acts) - 1
 	}
-	m.unlock.info = "removed the SSH unlock key — the passphrase is unchanged and still opens this file when typed at the prompt; set the same key here to bring the note back"
+	m.unlock.info = "removed the SSH unlock key — the passphrase still opens this file at the prompt"
 	return m
 }
 
 // UnlockShowNote is the page's line about the passphrase it never shows.
 func UnlockShowNote(show string) string {
-	return "The passphrase is never shown here — `" + show + "` prints it, for saving in a password manager."
+	return "The passphrase is never shown here; `" + show + "` prints it."
 }
 
 func (m model) viewCredUnlock() string {
@@ -467,7 +467,7 @@ func (m model) viewCredUnlock() string {
 		for _, n := range m.unlock.notes {
 			plain(packages.EscapeTerminal(n))
 		}
-		plain("SSH key " + keyNamed(m.unlock.plan) + " checked. byre could not open this file with it, so it needs this file's current passphrase to re-wrap the identity under the key.")
+		plain("SSH key " + keyNamed(m.unlock.plan) + " checked. Type this file's current passphrase to lock it to the key.")
 		b.WriteString("\n" + cursorStyle.Render("▸ ") + "Current passphrase: " + m.unlock.curInput.View() + "\n")
 		if m.unlock.err != "" {
 			b.WriteString("\n" + m.errLine(m.unlock.err) + "\n")

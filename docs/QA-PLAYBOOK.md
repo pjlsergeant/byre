@@ -845,7 +845,7 @@ each developed once.
    as a credential. Quit. `default.config` has the row and a
    `[credentials]` block; A's and B's configs are untouched, and
    `~/.byre/default.lock` exists.
-2. `byre develop` in A → `byre: unlocking credentials: default (1)`, one
+2. `byre develop` in A → `byre: unlocking credentials: global config (1)`, one
    prompt `passphrase for default credentials`, then `byre: credentials:
    delivered.`; `printenv QA_GLOBAL` in the box shows the value. Same in B.
    `byre develop < /dev/null` in A stops naming `--credentials=stdin` and

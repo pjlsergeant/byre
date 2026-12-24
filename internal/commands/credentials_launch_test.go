@@ -198,7 +198,7 @@ func TestDevelopPlanLineNamesEveryFile(t *testing.T) {
 	if err := develop(f, ttyStreams(&errBuf), p, rv, false, CredentialAsk); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(errBuf.String(), "unlocking credentials: default (2), layer acme (1)") {
+	if !strings.Contains(errBuf.String(), "unlocking credentials: global config (2), layer acme (1)") {
 		t.Fatalf("plan line: %s", errBuf.String())
 	}
 }
@@ -829,7 +829,7 @@ func TestDevelopDeliversAGlobalCredential(t *testing.T) {
 		if *calls != 1 {
 			t.Fatalf("passphrase prompts = %d, want 1", *calls)
 		}
-		if out := errBuf.String(); !strings.Contains(out, "unlocking credentials: default (1)") {
+		if out := errBuf.String(); !strings.Contains(out, "unlocking credentials: global config (1)") {
 			t.Fatalf("the plan line must name the global file: %s", out)
 		}
 		inject := ""

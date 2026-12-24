@@ -147,7 +147,7 @@ func credentialDisplay(label string) string {
 // credentialFileName names a cascade file the way a person reads it -- the
 // same names a credentials verb's target carries ("global config",
 // "project config", "layer acme") -- for the SSH unlock key lines, which
-// name files in sentences rather than in the plan line's list.
+// name files.
 func credentialFileName(label string) string {
 	switch {
 	case label == "default":
@@ -165,10 +165,10 @@ func credentialPlanLine(groups []config.CredentialFile) string {
 	parts := make([]string, 0, len(groups))
 	for _, g := range groups {
 		if g.Block.HasUnlockKey {
-			parts = append(parts, fmt.Sprintf("%s (%d, SSH key)", credentialDisplay(g.Label), len(g.Rows)))
+			parts = append(parts, fmt.Sprintf("%s (%d, SSH key)", credentialFileName(g.Label), len(g.Rows)))
 			continue
 		}
-		parts = append(parts, fmt.Sprintf("%s (%d)", credentialDisplay(g.Label), len(g.Rows)))
+		parts = append(parts, fmt.Sprintf("%s (%d)", credentialFileName(g.Label), len(g.Rows)))
 	}
 	return "byre: unlocking credentials: " + strings.Join(parts, ", ")
 }
