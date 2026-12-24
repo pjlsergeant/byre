@@ -17,11 +17,9 @@ import (
 	"github.com/pjlsergeant/byre/internal/credentials"
 )
 
-// fakeUnlock is the SSH unlock key half of fakeCredAdmin. The agent is
-// simulated: a key "produces" the passphrase derivedFor names, so a test can
-// open the identity the way a launch would and prove which passphrase the
-// write wrapped it under. The real agent, its two signatures and their
-// bounds are tested commands-side.
+// fakeUnlock is the SSH unlock key half of fakeCredAdmin: configured
+// answers and recorded calls. The real agent, its signatures, the re-wrap
+// and the note edit are tested commands-side (unlockkey_editor_test.go).
 type fakeUnlock struct {
 	key   *credentials.UnlockKey // the key the file names
 	diag  string                 // a malformed note's diagnostic
@@ -30,18 +28,22 @@ type fakeUnlock struct {
 	agentErr error
 	// wait, when set, is what a check or plan does before answering: a
 	// test parks the agent here to press esc while it is "asking".
-	wait   func(ctx context.Context)
-	setErr error // SetUnlockKey's refusal
+	wait func(ctx context.Context)
+	// needsCurrent makes a plan ask for the file's current passphrase,
+	// which SetUnlockKey then takes only if it is current.
+	needsCurrent bool
+	current      string
+	setErr       error // SetUnlockKey's refusal
 	// rekeyErr is RekeyCurrent's ending error (a timeout, a damaged
-	// identity).
-	rekeyErr error
-	// comment is the agent's comment for the key; "" means "me@laptop".
-	comment  string
-	checks   int
-	plans    int
-	sets     int
-	unsets   int
-	setBases []CredentialBase
+	// identity); rekeyNotes, its fall-through to the typed field.
+	rekeyErr   error
+	rekeyNotes []string
+	comment    string // the agent's comment for the key; "" means "me@laptop"
+	checks     int
+	plans      int
+	sets       int
+	unsets     int
+	setBases   []CredentialBase
 }
 
 func derivedFor(k credentials.UnlockKey) string { return "derived:" + k.Fingerprint() }
@@ -118,16 +120,12 @@ func (f *fakeCredAdmin) PlanUnlockKey(ctx context.Context, key credentials.Unloc
 	if f.u.agentErr != nil {
 		return nil, f.u.agentErr
 	}
-	p := &fakePlan{fakeChecked: fakeChecked{key: key, passphrase: derivedFor(key), comment: f.u.comment}}
+	p := &fakePlan{fakeChecked: fakeChecked{key: key, passphrase: derivedFor(key), comment: f.u.comment}, needsCurrent: f.u.needsCurrent}
 	if f.u.key != nil && !f.u.key.Equal(key) {
 		p.replaced = f.u.key.Fingerprint()
 		p.notes = []string{"SSH key " + f.u.key.Fingerprint() + ", which this file names, is not in your agent."}
 	}
-	if _, err := credentials.UnwrapIdentity(f.identity, p.passphrase); err == nil {
-		p.inForce = f.u.key != nil && f.u.key.Equal(key)
-	} else {
-		p.needsCurrent = true
-	}
+	p.inForce = !p.needsCurrent && f.u.key != nil && f.u.key.Equal(key)
 	return p, nil
 }
 
@@ -140,20 +138,11 @@ func (f *fakeCredAdmin) SetUnlockKey(plan UnlockKeyPlan, current string, base Cr
 	if !ok {
 		return CredentialResult{}, errors.New("a plan this fake did not make")
 	}
-	open := p.passphrase
-	if p.needsCurrent {
-		open = current
-	}
-	id, err := credentials.UnwrapIdentity(f.identity, open)
-	if err != nil {
-		return CredentialResult{}, err
-	}
-	wrapped, err := id.Rewrap(p.passphrase)
-	if err != nil {
-		return CredentialResult{}, err
+	if p.needsCurrent && current != f.u.current {
+		return CredentialResult{}, credentials.ErrBadPassphrase
 	}
 	k := p.key
-	f.identity, f.passphrase, f.u.key, f.u.diag = wrapped, p.passphrase, &k, ""
+	f.u.key, f.u.diag = &k, ""
 	after, err := f.applyRekeyToFile()
 	if err != nil {
 		return CredentialResult{}, err
@@ -176,14 +165,10 @@ func (f *fakeCredAdmin) RekeyCurrent(ctx context.Context, base CredentialBase) (
 	if f.u.rekeyErr != nil {
 		return nil, nil, f.u.rekeyErr
 	}
-	if f.u.agentErr != nil {
-		return nil, []string{f.u.agentErr.Error() + " — type the current passphrase instead."}, nil
+	if f.u.rekeyNotes != nil {
+		return nil, f.u.rekeyNotes, nil
 	}
-	pw := derivedFor(*f.u.key)
-	if _, err := credentials.UnwrapIdentity(f.identity, pw); err != nil {
-		return nil, []string{"the passphrase SSH key " + f.u.key.Fingerprint() + " produces does not open this file"}, nil
-	}
-	return &fakeChecked{key: *f.u.key, passphrase: pw, comment: f.u.comment}, nil, nil
+	return &fakeChecked{key: *f.u.key, passphrase: derivedFor(*f.u.key), comment: f.u.comment}, nil, nil
 }
 
 func (f *fakeCredAdmin) RekeyWithKey(current CheckedUnlockKey, newPw string, base CredentialBase) (CredentialResult, error) {
@@ -435,9 +420,6 @@ func TestUnlockPageSetsAKeyAndRebaselines(t *testing.T) {
 	if shows(v, derivedFor(key)) {
 		t.Fatalf("the page shows the passphrase:\n%s", v)
 	}
-	if !strings.Contains(string(onDisk(t, admin)), key.String()) {
-		t.Fatal("unlock_key is not in the file")
-	}
 	back, _ := press(t, done, keyEnter)
 	if back.mode != modeList {
 		t.Fatalf("mode = %v after the done page, want the list", back.mode)
@@ -456,7 +438,7 @@ func TestUnlockPageSetsAKeyAndRebaselines(t *testing.T) {
 func TestUnlockPageAsksForTheCurrentPassphraseWhenTheKeyCannotOpenTheFile(t *testing.T) {
 	key, old := testUnlockKey(t, 1), testUnlockKey(t, 2)
 	admin := unlockAdmin(t, "pw")
-	admin.u.key = &old
+	admin.u.key, admin.u.needsCurrent, admin.u.current = &old, true, "pw"
 	page := openUnlockPage(t, unlockModel(t, admin))
 	page.unlock.keyInput.SetValue(key.String())
 	waiting, cmd := press(t, page, keyEnter)
@@ -483,9 +465,6 @@ func TestUnlockPageAsksForTheCurrentPassphraseWhenTheKeyCannotOpenTheFile(t *tes
 	}
 	if v := done.viewCredUnlock(); !shows(v, credentials.UnlockKeyReplacedWarning(old.Fingerprint())) {
 		t.Fatalf("replacing a key does not say what that does not do:\n%s", v)
-	}
-	if _, err := credentials.UnwrapIdentity(admin.identity, derivedFor(key)); err != nil {
-		t.Fatalf("the identity is not wrapped under the key's passphrase: %v", err)
 	}
 }
 
@@ -645,9 +624,6 @@ func TestRekeyOnAKeyLockedFileTakesTheCurrentPassphraseFromTheAgent(t *testing.T
 	if done.mode != modeList || admin.rekeys != 1 {
 		t.Fatalf("mode=%v rekeys=%d err=%q", done.mode, admin.rekeys, done.credRekeyErr)
 	}
-	if _, err := credentials.UnwrapIdentity(admin.identity, "typed"); err != nil {
-		t.Fatalf("the identity is not under the new passphrase: %v", err)
-	}
 	if r := done.fieldRows(fEnv)[0]; r.text != UnlockRowPassphrase {
 		t.Fatalf("row after a typed rekey = %q", r.text)
 	}
@@ -663,7 +639,7 @@ func TestRekeyOnAKeyLockedFileFallsBackToTheTypedField(t *testing.T) {
 	key := testUnlockKey(t, 1)
 	admin := unlockAdmin(t, derivedFor(key))
 	admin.u.key = &key
-	admin.u.agentErr = errors.New("SSH unlock key " + key.Fingerprint() + " (named by this file) is not in your agent")
+	admin.u.rekeyNotes = []string{"SSH unlock key " + key.Fingerprint() + " (named by this file) is not in your agent — type the current passphrase instead."}
 	waiting, cmd := openRekeyWaiting(t, unlockModel(t, admin))
 	m := deliver(t, waiting, cmd)
 	if m.credRekeyCurrent != nil || m.credRekeyFocus != 0 {
@@ -750,8 +726,8 @@ func TestFirstCredentialCanBeLockedToAPastedKey(t *testing.T) {
 	if w.UnlockKey == nil || w.Passphrase != "" {
 		t.Fatalf("write carried UnlockKey=%v Passphrase=%q, want the key in its own field", w.UnlockKey, w.Passphrase)
 	}
-	if got := admin.open(t, "STRIPE_KEY", derivedFor(key)); string(got) != "sk-live-1" {
-		t.Fatalf("round trip under the key's passphrase: %q", got)
+	if w.UnlockKey.Fingerprint() != key.Fingerprint() {
+		t.Fatalf("write carried key %s, want %s", w.UnlockKey.Fingerprint(), key.Fingerprint())
 	}
 	if done.mode != modeCredPass || done.credPassDone == "" {
 		t.Fatalf("mode=%v done=%q, want the save instruction in the modal", done.mode, done.credPassDone)
@@ -898,7 +874,7 @@ func TestAgentCommentIsEscapedOnTheUnlockPageAndRekeyModal(t *testing.T) {
 
 	// The current-passphrase ask names the checked key with its comment.
 	admin := unlockAdmin(t, "pw")
-	admin.u.key, admin.u.comment = &old, evil
+	admin.u.key, admin.u.comment, admin.u.needsCurrent = &old, evil, true
 	page := openUnlockPage(t, unlockModel(t, admin))
 	page.unlock.keyInput.SetValue(key.String())
 	waiting, cmd := press(t, page, keyEnter)
