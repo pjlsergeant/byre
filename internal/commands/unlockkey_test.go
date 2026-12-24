@@ -740,6 +740,20 @@ func TestUnlockKeyWhere(t *testing.T) {
 	if !strings.Contains(filtered, "project bad0000") {
 		t.Fatalf("an unreadable file is listed even when filtered:\n%s", filtered)
 	}
+
+	// A catalog that does not load (a file where the skills dir goes) is an
+	// entry of its own; the files already found still print.
+	if err := config.AtomicWrite(filepath.Join(home, "skills"), "not a dir"); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := CredentialsUnlockKeyWhere(Streams{Out: &out, Err: &bytes.Buffer{}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	broken := out.String()
+	if !strings.Contains(broken, "templates\t") || !strings.Contains(broken, "could not inspect: the package catalog did not load") || !strings.Contains(broken, key1.Fingerprint()) {
+		t.Fatalf("a catalog failure hid the other files or went unsaid:\n%s", broken)
+	}
 }
 
 // Text from outside byre -- the agent's key comment, the socket path -- is

@@ -603,12 +603,8 @@ func CredentialsUnlockKeyWhere(s Streams, keyArgs []string) error {
 	if err != nil {
 		return err
 	}
-	holders, err := unlockKeyHolders(home)
-	if err != nil {
-		return err
-	}
 	listed := 0
-	for _, h := range holders {
+	for _, h := range unlockKeyHolders(home) {
 		if h.readErr != nil {
 			dataf(s.Out, "%s\t%s\tcould not inspect: %v\n", h.label, h.path, h.readErr)
 			listed++
@@ -642,7 +638,7 @@ func CredentialsUnlockKeyWhere(s Streams, keyArgs []string) error {
 // load: the global file, every layer directory (a symlinked one included,
 // since loading a layer follows the link where ListLayers does not), every
 // stored project, and the catalog's templates.
-func unlockKeyHolders(home string) ([]unlockKeyHolder, error) {
+func unlockKeyHolders(home string) []unlockKeyHolder {
 	var out []unlockKeyHolder
 	read := func(label, path string, follow bool) {
 		raw, err := hostopen.ReadFileBounded(path, follow, config.MaxConfigBytes)
@@ -688,7 +684,7 @@ func unlockKeyHolders(home string) ([]unlockKeyHolder, error) {
 	// it carries.
 	cat, err := builtins.LoadCatalogRaw(home)
 	if err != nil {
-		return out, fmt.Errorf("the package catalog did not load: %w", err)
+		return append(out, unlockKeyHolder{label: "templates", path: filepath.Join(home, packages.StoreSubdir(packages.KindTemplate)), readErr: fmt.Errorf("the package catalog did not load: %w", err)})
 	}
 	for _, ent := range cat.List(packages.KindTemplate) {
 		path := "(bundled)"
@@ -698,7 +694,7 @@ func unlockKeyHolders(home string) ([]unlockKeyHolder, error) {
 		raw, err := ent.ReadPrimary()
 		out = append(out, unlockKeyHolder{label: "template " + ent.ID, path: path, raw: raw, readErr: err})
 	}
-	return out, nil
+	return out
 }
 
 // credentialUnlockNote is what one cascade file's block says today about how
