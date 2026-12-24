@@ -838,7 +838,35 @@ func TestUnlockKeyOutsideTextIsEscaped(t *testing.T) {
 	}
 }
 
-// The dial itself is bounded: a socket that accepts nothing.
+// The connect is bounded on its own: a dial that never completes by itself
+// is handed a deadline within the connect bound, and that deadline is what
+// ends the wait.
+func TestAgentSessionBoundsABlockedDial(t *testing.T) {
+	shortAgentBounds(t)
+	old := agentDial
+	t.Cleanup(func() { agentDial = old })
+	var given time.Time
+	agentDial = func(socket string, deadline time.Time) (credentials.AgentConn, error) {
+		given = deadline
+		time.Sleep(time.Until(deadline)) // blocks until, and only until, the deadline
+		return nil, errors.New("dial: deadline exceeded")
+	}
+	t.Setenv(agentSocketEnv, "/run/agent.sock")
+	start := time.Now()
+	if _, err := openAgentSession(); err == nil || !strings.Contains(err.Error(), "did not answer") {
+		t.Fatalf("want did-not-answer, got %v", err)
+	}
+	if bound := given.Sub(start); bound <= 0 || bound > agentConnectBound+50*time.Millisecond {
+		t.Fatalf("the dial's deadline is %v after the start, want the %v connect bound", bound, agentConnectBound)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatal("the connect wait was not bounded")
+	}
+}
+
+// A socket that connects and then says nothing: the listener accepts
+// nothing, the connect itself completes into its backlog, and the key list
+// is what waits -- bounded by the deadline the dial set on the connection.
 func TestAgentSessionBoundsASilentSocket(t *testing.T) {
 	shortAgentBounds(t)
 	sock := filepath.Join(t.TempDir(), "agent.sock")
@@ -853,7 +881,7 @@ func TestAgentSessionBoundsASilentSocket(t *testing.T) {
 		t.Fatalf("want did-not-answer, got %v", err)
 	}
 	if time.Since(start) > 5*time.Second {
-		t.Fatal("the connect wait was not bounded")
+		t.Fatal("the list wait was not bounded")
 	}
 }
 

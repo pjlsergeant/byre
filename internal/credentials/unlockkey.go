@@ -18,6 +18,7 @@ package credentials
 
 import (
 	"bytes"
+	"context"
 	"crypto/hkdf"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -274,8 +275,9 @@ func (a *agentConn) Close() error                  { return a.conn.Close() }
 // itself and is then set on the connection, so whatever is asked first (the
 // key list) shares it.
 func DialAgent(socket string, deadline time.Time) (AgentConn, error) {
-	d := net.Dialer{Deadline: deadline}
-	c, err := d.Dial("unix", socket)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	c, err := dialUnix(ctx, socket)
 	if err != nil {
 		return nil, err
 	}
@@ -284,6 +286,13 @@ func DialAgent(socket string, deadline time.Time) (AgentConn, error) {
 		return nil, err
 	}
 	return NewAgentConn(c), nil
+}
+
+// dialUnix is the connect itself, bounded by ctx; a var so a test can stand
+// in a connect that never completes on its own.
+var dialUnix = func(ctx context.Context, socket string) (net.Conn, error) {
+	var d net.Dialer
+	return d.DialContext(ctx, "unix", socket)
 }
 
 // SignUnlockRequest asks the agent to sign UnlockRequest with key.

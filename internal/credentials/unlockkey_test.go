@@ -1,6 +1,7 @@
 package credentials
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
@@ -243,8 +244,9 @@ func TestAgentHoldsFindsTheKey(t *testing.T) {
 	}
 }
 
-// DialAgent's deadline bounds a socket that never answers: the listener
-// accepts nothing, the list waits on it, and the deadline ends the wait.
+// DialAgent's deadline bounds a connected socket that never answers: the
+// listener accepts nothing, the list waits on it, and the deadline set on
+// the connection ends the wait.
 func TestDialAgentDeadlineBoundsASilentSocket(t *testing.T) {
 	sock := t.TempDir() + "/agent.sock"
 	l, err := net.Listen("unix", sock)
@@ -263,5 +265,29 @@ func TestDialAgentDeadlineBoundsASilentSocket(t *testing.T) {
 	}
 	if el := time.Since(start); el > 5*time.Second {
 		t.Fatalf("the wait was not bounded: %v", el)
+	}
+}
+
+// The deadline bounds the connect on its own, too: a connect that never
+// completes by itself ends at the deadline.
+func TestDialAgentDeadlineBoundsTheConnect(t *testing.T) {
+	old := dialUnix
+	t.Cleanup(func() { dialUnix = old })
+	dialUnix = func(ctx context.Context, socket string) (net.Conn, error) {
+		<-ctx.Done() // only the deadline ends this connect
+		return nil, ctx.Err()
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := DialAgent("/nowhere/agent.sock", time.Now().Add(100*time.Millisecond))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("want the deadline to end the connect, got %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the connect was not bounded by the deadline")
 	}
 }
