@@ -35,6 +35,8 @@ type fakeUnlock struct {
 	// rekeyErr is RekeyCurrent's ending error (a timeout, a damaged
 	// identity).
 	rekeyErr error
+	// comment is the agent's comment for the key; "" means "me@laptop".
+	comment  string
 	checks   int
 	plans    int
 	sets     int
@@ -47,10 +49,16 @@ func derivedFor(k credentials.UnlockKey) string { return "derived:" + k.Fingerpr
 type fakeChecked struct {
 	key        credentials.UnlockKey
 	passphrase string
+	comment    string
 }
 
 func (c *fakeChecked) Fingerprint() string { return c.key.Fingerprint() }
-func (c *fakeChecked) Comment() string     { return "me@laptop" }
+func (c *fakeChecked) Comment() string {
+	if c.comment == "" {
+		return "me@laptop"
+	}
+	return c.comment
+}
 
 type fakePlan struct {
 	fakeChecked
@@ -99,7 +107,7 @@ func (f *fakeCredAdmin) CheckUnlockKey(ctx context.Context, key credentials.Unlo
 	if f.u.agentErr != nil {
 		return nil, f.u.agentErr
 	}
-	return &fakeChecked{key: key, passphrase: derivedFor(key)}, nil
+	return &fakeChecked{key: key, passphrase: derivedFor(key), comment: f.u.comment}, nil
 }
 
 func (f *fakeCredAdmin) PlanUnlockKey(ctx context.Context, key credentials.UnlockKey, base CredentialBase) (UnlockKeyPlan, error) {
@@ -110,7 +118,7 @@ func (f *fakeCredAdmin) PlanUnlockKey(ctx context.Context, key credentials.Unloc
 	if f.u.agentErr != nil {
 		return nil, f.u.agentErr
 	}
-	p := &fakePlan{fakeChecked: fakeChecked{key: key, passphrase: derivedFor(key)}}
+	p := &fakePlan{fakeChecked: fakeChecked{key: key, passphrase: derivedFor(key), comment: f.u.comment}}
 	if f.u.key != nil && !f.u.key.Equal(key) {
 		p.replaced = f.u.key.Fingerprint()
 		p.notes = []string{"SSH key " + f.u.key.Fingerprint() + ", which this file names, is not in your agent."}
@@ -175,7 +183,7 @@ func (f *fakeCredAdmin) RekeyCurrent(ctx context.Context, base CredentialBase) (
 	if _, err := credentials.UnwrapIdentity(f.identity, pw); err != nil {
 		return nil, []string{"the passphrase SSH key " + f.u.key.Fingerprint() + " produces does not open this file"}, nil
 	}
-	return &fakeChecked{key: *f.u.key, passphrase: pw}, nil, nil
+	return &fakeChecked{key: *f.u.key, passphrase: pw, comment: f.u.comment}, nil, nil
 }
 
 func (f *fakeCredAdmin) RekeyWithKey(current CheckedUnlockKey, newPw string, base CredentialBase) (CredentialResult, error) {
@@ -874,4 +882,51 @@ func TestUnlockPageDropsAStaleProbeAnswer(t *testing.T) {
 	if got.unlock.agentErr != "" || !got.unlock.agentKnown {
 		t.Fatalf("the stale probe answer was taken: agentErr=%q", got.unlock.agentErr)
 	}
+}
+
+// The agent's comment is text from outside byre: neither the unlock page
+// nor the rekey modal sends its escape bytes to the terminal.
+func TestAgentCommentIsEscapedOnTheUnlockPageAndRekeyModal(t *testing.T) {
+	const evil = "a\x1b[31mb\x1b]0;x\x07c"
+	clean := func(name, v string) {
+		t.Helper()
+		if strings.ContainsAny(v, "\x1b\x07") {
+			t.Fatalf("%s sent the comment's escape bytes raw:\n%q", name, v)
+		}
+	}
+	key, old := testUnlockKey(t, 1), testUnlockKey(t, 2)
+
+	// The current-passphrase ask names the checked key with its comment.
+	admin := unlockAdmin(t, "pw")
+	admin.u.key, admin.u.comment = &old, evil
+	page := openUnlockPage(t, unlockModel(t, admin))
+	page.unlock.keyInput.SetValue(key.String())
+	waiting, cmd := press(t, page, keyEnter)
+	asking := deliver(t, waiting, cmd)
+	if asking.unlock.stage != unlockNeedCurrent {
+		t.Fatalf("stage = %v, want the current-passphrase ask", asking.unlock.stage)
+	}
+	clean("the current-passphrase ask", asking.viewCredUnlock())
+
+	// The done page, after a key that opens the file.
+	admin = unlockAdmin(t, derivedFor(key))
+	admin.u.comment = evil
+	page = openUnlockPage(t, unlockModel(t, admin))
+	page.unlock.keyInput.SetValue(key.String())
+	waiting, cmd = press(t, page, keyEnter)
+	done := deliver(t, waiting, cmd)
+	if done.unlock.stage != unlockDone {
+		t.Fatalf("stage = %v, want done", done.unlock.stage)
+	}
+	clean("the done page", done.viewCredUnlock())
+
+	// The rekey modal's "from SSH key" field.
+	admin = unlockAdmin(t, derivedFor(key))
+	admin.u.key, admin.u.comment = &key, evil
+	rekeyWaiting, cmd := openRekeyWaiting(t, unlockModel(t, admin))
+	rekey := deliver(t, rekeyWaiting, cmd)
+	if rekey.credRekeyCurrent == nil {
+		t.Fatal("the agent did not supply the current passphrase")
+	}
+	clean("the rekey modal", rekey.viewCredRekey())
 }

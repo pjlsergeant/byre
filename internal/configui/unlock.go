@@ -189,12 +189,14 @@ func (m model) showCommand() string {
 }
 
 // keyNamed is a checked key named the way the lines that have just asked
-// the agent name it: the fingerprint, and the agent's comment if any.
+// the agent name it: the fingerprint, and the agent's comment if any. The
+// comment is the agent's text, so it is escaped here, where it reaches the
+// screen, whatever the admin behind the seam did to it.
 func keyNamed(c CheckedUnlockKey) string {
 	if c.Comment() == "" {
 		return c.Fingerprint()
 	}
-	return c.Fingerprint() + " " + c.Comment()
+	return c.Fingerprint() + " " + packages.EscapeTerminal(c.Comment())
 }
 
 // ---- the unlock page (modeCredUnlock) ------------------------------------------
