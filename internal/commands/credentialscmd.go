@@ -37,12 +37,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/pjlsergeant/byre/internal/builtins"
 	"github.com/pjlsergeant/byre/internal/config"
 	"github.com/pjlsergeant/byre/internal/configui"
 	"github.com/pjlsergeant/byre/internal/credentials"
 	"github.com/pjlsergeant/byre/internal/hostopen"
+	"github.com/pjlsergeant/byre/internal/packages"
 	"github.com/pjlsergeant/byre/internal/project"
 	"github.com/pjlsergeant/byre/internal/tomldoc"
 )
@@ -78,6 +80,10 @@ type credTarget struct {
 	// disclosure is the cross-project warning a layer or global target
 	// carries, empty for the project's own config.
 	disclosure string
+	// above is the cascade files that apply BEFORE this one, root-most
+	// first: where a new identity looks for an SSH unlock key to offer. Nil
+	// for the global config, which nothing is above.
+	above func() []config.CascadeFile
 }
 
 // credentialTarget resolves --global, --layer, or neither to the file a verb
@@ -131,6 +137,14 @@ func projectCredTarget(paths project.Paths) credTarget {
 		file:     "project",
 		lockFile: paths.LockFile,
 		prepare:  paths.Bootstrap,
+		above: func() []config.CascadeFile {
+			// Best-effort: a cascade that cannot be walked offers nothing.
+			files, err := config.CascadeFiles(paths.WorkDir)
+			if err != nil || len(files) == 0 {
+				return nil
+			}
+			return files[:len(files)-1] // everything but the project config itself
+		},
 	}
 }
 
@@ -149,7 +163,18 @@ func layerCredTarget(home, layer string) credTarget {
 		file:       "layer:" + layer,
 		lockFile:   config.LayerLockPath(home, layer),
 		disclosure: layerWriteDisclosure(home, layer, path),
+		above:      func() []config.CascadeFile { return globalCascadeFile(home) },
 	}
+}
+
+// globalCascadeFile is the global config as the one file above a layer.
+func globalCascadeFile(home string) []config.CascadeFile {
+	path := filepath.Join(home, "default.config")
+	raw, err := hostopen.ReadFileBounded(path, true, config.MaxConfigBytes)
+	if err != nil {
+		return nil
+	}
+	return []config.CascadeFile{{Label: "default", Path: path, Raw: raw}}
 }
 
 func globalCredTarget(home string) credTarget {
@@ -257,7 +282,7 @@ func (a *credentialAdmin) Set(w configui.CredentialWrite) (configui.CredentialRe
 		block = config.CredentialsBlock{Identity: wrapped, Recipient: recipient}
 	}
 	row, after, err := writeCredentialRow(a.s, a.t, f, w.Key, w.Kind, w.Value, block, newIdentity,
-		credRowRemovals{env: w.RemoveEnv, envFromHost: w.RemoveEnvFromHost})
+		credRowRemovals{env: w.RemoveEnv, envFromHost: w.RemoveEnvFromHost}, unlockNoteEdit{})
 	if err != nil {
 		return configui.CredentialResult{}, editorDrift(err)
 	}
@@ -302,12 +327,15 @@ func editorDrift(err error) error {
 // editor's drift baseline exactly as Set is. The bytes that mutation wrote
 // come back with it — the editor's save baseline is then its own write and
 // not a re-read taken after the lock let go.
+//
+// A typed new passphrase removes the file's unlock_key in the same write,
+// exactly as the CLI's rekey does: typed means byre stops asking the agent.
 func (a *credentialAdmin) Rekey(current, newPw string, base configui.CredentialBase) (configui.CredentialResult, error) {
 	f, err := a.editorBase(base)
 	if err != nil {
 		return configui.CredentialResult{}, err
 	}
-	after, err := writeCredentialRekey(a.s, a.t, f, current, newPw)
+	after, err := writeCredentialRekey(a.s, a.t, f, current, newPw, unlockNoteEdit{op: unlockNoteRemove})
 	if err != nil {
 		return configui.CredentialResult{}, editorDrift(err)
 	}
@@ -528,12 +556,29 @@ func sameCredFileState(a []byte, aErr error, b []byte, bErr error) bool {
 // encrypts to the cleartext recipient, so setting one never asks for a
 // passphrase.
 func CredentialsSet(s Streams, projectDir, key string, fileKind, global bool, layer string) error {
+	return CredentialsSetWithUnlockKey(s, projectDir, key, fileKind, global, layer, "")
+}
+
+// CredentialsSetWithUnlockKey is CredentialsSet with `--unlock-key`: on a
+// file's FIRST credential, the identity is minted under the passphrase that
+// SSH key produces instead of a typed one, with unlock_key in the same write.
+// unlockKey is the pasted public key, "" for none. On a file that already
+// has a block the flag is refused, naming `unlock-key set`.
+func CredentialsSetWithUnlockKey(s Streams, projectDir, key string, fileKind, global bool, layer, unlockKey string) error {
 	if err := config.ValidateEnvFromHostKey(key); err != nil {
 		return err
 	}
 	kind := credentials.KindEnv
 	if fileKind {
 		kind = credentials.KindFile
+	}
+	var flagKey *credentials.UnlockKey
+	if unlockKey != "" {
+		k, err := credentials.ParsePastedUnlockKey([]string{unlockKey})
+		if err != nil {
+			return fmt.Errorf("--unlock-key: %w", err)
+		}
+		flagKey = &k
 	}
 	t, err := credentialTarget(projectDir, global, layer)
 	if err != nil {
@@ -542,6 +587,10 @@ func CredentialsSet(s Streams, projectDir, key string, fileKind, global bool, la
 	f, err := readCredTarget(t)
 	if err != nil {
 		return err
+	}
+	if flagKey != nil && f.hasBlock {
+		return fmt.Errorf("--unlock-key applies to a file's first credential, and the %s (%s) already has a [credentials] block — lock it to the key with %s", t.label, t.path,
+			config.CredentialRepair(t.file, "unlock-key set '<public key>'"))
 	}
 	// Refused before the value prompt, not after the row is written: a key
 	// the delivery stream reserves or bash owns cannot carry a credential.
@@ -556,6 +605,7 @@ func CredentialsSet(s Streams, projectDir, key string, fileKind, global bool, la
 	}
 
 	var newIdentity []byte
+	var note unlockNoteEdit
 	block := f.block
 	if !f.hasBlock {
 		// Rows with no identity to open them: minting is not refused over them
@@ -565,7 +615,25 @@ func CredentialsSet(s Streams, projectDir, key string, fileKind, global bool, la
 		if n := orphanCredentialRows(f.cfg.EnvFromHost); n > 0 {
 			fmt.Fprintf(s.Err, "byre: %s\n", credentials.OrphanRowsWarning(n, config.CredentialRepair(t.file, "unset KEY")))
 		}
-		wrapped, recipient, err := mintCredentialIdentity(s, t)
+		if flagKey == nil && s.TTY {
+			// The offer: a key a file ABOVE this one names. Asked before the
+			// new-passphrase prompt; Enter accepts.
+			if k, from, ok := unlockKeyAbove(t); ok {
+				if confirmedDefault(s.Err, s.In, fmt.Sprintf("byre: use SSH unlock key %s from %s for this file's passphrase? [Y/n] ", k.Fingerprint(), packages.EscapeTerminal(from)), true) {
+					flagKey = &k
+				}
+			}
+		}
+		var wrapped []byte
+		var recipient string
+		if flagKey != nil {
+			// "no credentials IDENTITY", as mintCredentialIdentity says it.
+			dataf(s.Err, "byre: %s (%s) has no credentials identity yet — it will be locked to SSH unlock key %s.\n", t.label, t.path, flagKey.Fingerprint())
+			wrapped, recipient, err = mintUnlockKeyIdentity(s, t, *flagKey)
+			note = unlockNoteEdit{op: unlockNoteSet, key: *flagKey}
+		} else {
+			wrapped, recipient, err = mintCredentialIdentity(s, t)
+		}
 		if err != nil {
 			return err
 		}
@@ -580,12 +648,16 @@ func CredentialsSet(s Streams, projectDir, key string, fileKind, global bool, la
 	if len(value) == 0 {
 		return fmt.Errorf("refusing to store an empty value (%s removes a row)", config.CredentialRepair(t.file, "unset "+key))
 	}
-	if _, _, err := writeCredentialRow(s, t, f, key, kind, value, block, newIdentity, credRowRemovals{}); err != nil {
+	if _, _, err := writeCredentialRow(s, t, f, key, kind, value, block, newIdentity, credRowRemovals{}, note); err != nil {
 		return err
 	}
 	fmt.Fprintf(s.Err, "byre: credential %s set in the %s (%s): %d bytes, encrypted to that file's recipient.\n",
 		key, t.label, t.path, len(value))
-	if newIdentity != nil {
+	switch {
+	case newIdentity != nil && note.op == unlockNoteSet:
+		dataf(s.Err, "byre: minted this file's credentials identity, locked to SSH unlock key %s — byre asks your SSH agent for its passphrase at develop.\n", note.key.Fingerprint())
+		fmt.Fprintf(s.Err, "byre: %s\n", credentials.SaveUnlockPassphraseInstruction(config.CredentialRepair(t.file, "unlock-key show")))
+	case newIdentity != nil:
 		fmt.Fprintf(s.Err, "byre: minted this file's credentials identity — that passphrase opens every credential in %s, and byre asks for it at develop.\n", t.path)
 	}
 	fmt.Fprintln(s.Err, "byre: applies on the next develop.")
@@ -611,7 +683,8 @@ type credRowRemovals struct {
 // the value to its kind's rules, encrypt it to the FILE's recipient, and
 // compare-and-swap the row in — together with the identity, when this write is
 // the one that mints it (newIdentity nil = the file already had a block), and
-// together with the rows this write replaces. Returns the row source that
+// together with the rows this write replaces. note is the unlock_key a minted
+// identity carries; it applies only with newIdentity. Returns the row source that
 // landed (the editor puts it into its working state so a later whole-file save
 // writes the value back unchanged) and the file bytes the write produced.
 //
@@ -619,7 +692,7 @@ type credRowRemovals struct {
 // encrypt-and-CAS would be a second place for the identity and its rows to end
 // up in different generations — the exact split the compare-and-swap exists to
 // prevent — so the editor calls this rather than reimplementing it.
-func writeCredentialRow(s Streams, t credTarget, f credFile, key string, kind credentials.Kind, value []byte, block config.CredentialsBlock, newIdentity []byte, rm credRowRemovals) (string, []byte, error) {
+func writeCredentialRow(s Streams, t credTarget, f credFile, key string, kind credentials.Kind, value []byte, block config.CredentialsBlock, newIdentity []byte, rm credRowRemovals, note unlockNoteEdit) (string, []byte, error) {
 	if err := credentials.ValidateValue(value, kind); err != nil {
 		return "", nil, fmt.Errorf("credential %s: %w", key, err)
 	}
@@ -634,6 +707,10 @@ func writeCredentialRow(s Streams, t credTarget, f credFile, key string, kind cr
 	after, err := writeCredTarget(s, t, f, func(doc *tomldoc.Doc) error {
 		if newIdentity != nil {
 			if err := setCredentialsBlock(doc, newIdentity, block.Recipient); err != nil {
+				return err
+			}
+			// The note a minted identity is locked to lands with it.
+			if err := note.apply(doc); err != nil {
 				return err
 			}
 		}
@@ -788,19 +865,64 @@ func CredentialsRekey(s Streams, projectDir string, global bool, layer string) e
 	if t.disclosure != "" {
 		fmt.Fprintf(s.Err, "byre: %s\n", t.disclosure)
 	}
-	old, err := readPassphrase(s.Err, "current passphrase for "+t.label+": ")
-	if err != nil {
-		return err
+	old, ok := rekeyPassphraseFromAgent(s, t, f)
+	if !ok {
+		var err error
+		if old, err = readPassphrase(s.Err, "current passphrase for "+t.label+": "); err != nil {
+			return err
+		}
 	}
 	newPw, err := readNewPassphrase(s, "new passphrase: ", "confirm new passphrase: ")
 	if err != nil {
 		return err
 	}
-	if _, err := writeCredentialRekey(s, t, f, old, newPw); err != nil {
+	// Typed means byre stops asking the agent, even when the text typed is
+	// the derived passphrase: the note goes in the same write.
+	if _, err := writeCredentialRekey(s, t, f, old, newPw, unlockNoteEdit{op: unlockNoteRemove}); err != nil {
 		return err
 	}
 	fmt.Fprintf(s.Err, "byre: passphrase rotated for the %s (%s). The identity is unchanged, so every value row is untouched — after a suspected leak of the file itself, re-set the values under a new identity.\n", t.label, t.path)
+	if f.block.UnlockKeyPresent {
+		fmt.Fprintf(s.Err, "byre: removed this file's SSH unlock key — its passphrase is now the one you typed, and byre no longer asks your SSH agent for it (%s locks it to a key again).\n",
+			config.CredentialRepair(t.file, "unlock-key set '<public key>'"))
+	}
 	return nil
+}
+
+// rekeyPassphraseFromAgent is rekey's current passphrase from the key the
+// file names, when the agent holds it and its passphrase opens the file.
+// Anything else -- no note, no agent, a refusal, a stale note -- is one line
+// and the prompt; a corrupt identity surfaces at the write, as it does for a
+// typed passphrase.
+func rekeyPassphraseFromAgent(s Streams, t credTarget, f credFile) (string, bool) {
+	if !f.block.HasUnlockKey {
+		return "", false
+	}
+	key := f.block.UnlockKey
+	sess, err := openAgentSession()
+	if err != nil {
+		dataf(s.Err, "byre: %v — asking for the current passphrase instead.\n", err)
+		return "", false
+	}
+	defer sess.close()
+	comment, ok := sess.holds(key)
+	if !ok {
+		dataf(s.Err, "byre: SSH unlock key %s (named by this file) is not in your agent — asking for the current passphrase instead.\n", key.Fingerprint())
+		return "", false
+	}
+	dataf(s.Err, "byre: asking your SSH agent for the current passphrase (key %s; Ctrl-C stops).\n", escaped(keyWords(key, comment)))
+	pw, out, err := sess.passphrase(key, time.Now().Add(agentSignBound))
+	if err != nil {
+		dataf(s.Err, "byre: %v — asking for the current passphrase instead.\n", agentFailure(key, out, err))
+		return "", false
+	}
+	if _, err := credentials.UnwrapIdentity(f.block.Identity, pw); err != nil {
+		if errors.Is(err, credentials.ErrBadPassphrase) {
+			dataf(s.Err, "byre: the passphrase SSH key %s produces does not open this file — asking for the current passphrase instead.\n", key.Fingerprint())
+		}
+		return "", false
+	}
+	return pw, true
 }
 
 // writeCredentialRekey is the encrypt-and-CAS half of `rekey`, and the ONE
@@ -813,7 +935,12 @@ func CredentialsRekey(s Streams, projectDir string, global bool, layer string) e
 // would be a second place for the identity and its rows to end up in
 // different generations — the exact split the compare-and-swap exists to
 // prevent — so the editor calls this rather than reimplementing it.
-func writeCredentialRekey(s Streams, t credTarget, f credFile, current, newPw string) ([]byte, error) {
+//
+// note is what the same write does to the file's unlock_key: a typed new
+// passphrase removes it, `unlock-key set` writes it, and anything else
+// leaves it byte-for-byte alone — so the editor's rekey and the command's
+// cannot differ.
+func writeCredentialRekey(s Streams, t credTarget, f credFile, current, newPw string, note unlockNoteEdit) ([]byte, error) {
 	if !f.hasBlock {
 		return nil, fmt.Errorf("%s (%s) holds no credentials identity — nothing to rekey", t.label, t.path)
 	}
@@ -828,8 +955,21 @@ func writeCredentialRekey(s Streams, t credTarget, f credFile, current, newPw st
 	if err != nil {
 		return nil, err
 	}
+	return writeRekeyedBlock(s, t, f, id.Recipient(), wrapped, note)
+}
+
+// writeRekeyedBlock is writeCredentialRekey's one mutation: the re-wrapped
+// identity (nil keeps the identity bytes as they are, for a file already
+// locked to the passphrase being recorded) and the unlock_key edit, in one
+// compare-and-swap.
+func writeRekeyedBlock(s Streams, t credTarget, f credFile, recipient string, wrapped []byte, note unlockNoteEdit) ([]byte, error) {
 	return writeCredTarget(s, t, f, func(doc *tomldoc.Doc) error {
-		return setCredentialsBlock(doc, wrapped, id.Recipient())
+		if wrapped != nil {
+			if err := setCredentialsBlock(doc, wrapped, recipient); err != nil {
+				return err
+			}
+		}
+		return note.apply(doc)
 	})
 }
 
@@ -840,6 +980,12 @@ func CredentialsList(s Streams, projectDir string) error {
 	files, err := config.CascadeFiles(projectDir)
 	if err != nil {
 		return err
+	}
+	// How each file with a block unlocks, by what the file says today --
+	// on stderr so the rows on stdout keep their shape, and before the rows
+	// are resolved, since one unreadable row must not hide them.
+	for _, n := range credentialUnlockNotes(files) {
+		dataf(s.Err, "byre: %s: unlock: %s\n", credentialDisplay(n.File), n.words())
 	}
 	groups, gerr := config.EncryptedRows(files)
 	if gerr != nil {

@@ -61,6 +61,11 @@ every command and flag.
 | `byre credentials set KEY` | Store a value under KEY: single-line masked terminal prompt, or whole piped stdin (including multiline file values). Never an argument. |
 | `byre credentials unset KEY` | Remove a credential row. The ciphertext goes with it. |
 | `byre credentials rekey` | Rotate one config file's credentials passphrase (the identity is unchanged). |
+| `byre credentials unlock-key` | Unlock a config file's credentials with an SSH key in your agent instead of a typed passphrase. |
+| `byre credentials unlock-key set <public key>` | Make one config file's passphrase the one an SSH key produces (the identity is unchanged). |
+| `byre credentials unlock-key unset` | Stop asking the SSH agent for one config file's passphrase (the passphrase is unchanged). |
+| `byre credentials unlock-key show` | Print the passphrase an SSH unlock key produces for one config file, for saving in a password manager. |
+| `byre credentials unlock-key where [<public key>]` | List every config file on this machine that names an SSH unlock key (read-only). |
 | `byre credentials list` | Show this cascade's credential rows: key, kind, source file. Values render nowhere. |
 
 ## Skills & templates

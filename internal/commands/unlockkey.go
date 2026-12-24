@@ -1,0 +1,676 @@
+package commands
+
+// SSH unlock keys: a config file's credentials passphrase produced by an SSH
+// agent instead of typed. The file keeps ONE lock, its passphrase; what is
+// new is a way to obtain it -- the agent signs a fixed request with the key
+// the file's unlock_key names, and the signature becomes the passphrase
+// (internal/credentials owns that derivation). unlock_key is a note, not a
+// lock: the passphrase it yields either opens the identity or does not.
+//
+// This file holds the agent session every surface shares (launch, the
+// unlock-key verbs, rekey), the note edit that rides the identity write, and
+// the `byre credentials unlock-key` verbs.
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
+
+	"github.com/pjlsergeant/byre/internal/builtins"
+	"github.com/pjlsergeant/byre/internal/config"
+	"github.com/pjlsergeant/byre/internal/credentials"
+	"github.com/pjlsergeant/byre/internal/hostopen"
+	"github.com/pjlsergeant/byre/internal/packages"
+	"github.com/pjlsergeant/byre/internal/project"
+	"github.com/pjlsergeant/byre/internal/tomldoc"
+)
+
+// The agent bounds. Vars only for the test seam: a suite that waits out a
+// silent agent shortens them rather than paying a minute per case.
+var (
+	// agentConnectBound is one deadline shared by the dial and the key
+	// list: a forwarded socket gone stale looks like an agent that never
+	// answers, and a launch must not hang on it.
+	agentConnectBound = 2 * time.Second
+	// agentSignBound bounds one signature at the verbs, and the whole agent
+	// pass at launch: long enough for a human to approve in a password
+	// manager, short enough that a forgotten prompt does not hold a launch.
+	agentSignBound = 60 * time.Second
+	// agentDial is the connection seam; tests serve an in-process agent.
+	agentDial = credentials.DialAgent
+)
+
+// agentSocketEnv names the agent's socket. The path is the user's own
+// environment, and reaching it is a dial (a net call), not a filesystem
+// read: nothing here opens it as a file.
+const agentSocketEnv = "SSH_AUTH_SOCK"
+
+// outsideText renders text byre did not write -- the key comment whoever
+// added the key to the agent chose, a socket path from the environment --
+// bounded and terminal-escaped.
+func outsideText(s string) string {
+	return packages.EscapeTerminal(credentials.Echo(s))
+}
+
+// errNoAgent is an unset SSH_AUTH_SOCK: no agent to ask.
+var errNoAgent = errors.New("no SSH agent reachable")
+
+// agentSession is one connection to the user's SSH agent and the keys it
+// listed, for as long as one operation needs it. Closed when it ends; after
+// a timeout it is closed early, so a late answer is never read.
+type agentSession struct {
+	conn credentials.AgentConn
+	keys []*agent.Key
+}
+
+// openAgentSession connects and lists keys within agentConnectBound. The
+// error is the one line a surface prints (launch) or returns (the verbs).
+func openAgentSession() (*agentSession, error) {
+	socket := os.Getenv(agentSocketEnv)
+	if socket == "" {
+		return nil, errNoAgent
+	}
+	deadline := time.Now().Add(agentConnectBound)
+	conn, err := agentDial(socket, deadline)
+	if err != nil {
+		return nil, agentSilent(socket)
+	}
+	keys, err := conn.List()
+	if err != nil {
+		conn.Close()
+		return nil, agentSilent(socket)
+	}
+	return &agentSession{conn: conn, keys: keys}, nil
+}
+
+func agentSilent(socket string) error {
+	return fmt.Errorf("the SSH agent at %s did not answer", outsideText(socket))
+}
+
+func (a *agentSession) close() {
+	if a != nil && a.conn != nil {
+		a.conn.Close()
+		a.conn = nil
+	}
+}
+
+// holds reports whether the agent listed key, with the agent's comment.
+func (a *agentSession) holds(key credentials.UnlockKey) (comment string, ok bool) {
+	k, ok := credentials.AgentHolds(a.keys, key)
+	if !ok {
+		return "", false
+	}
+	return k.Comment, true
+}
+
+// agentOutcome is what one signature request came to.
+type agentOutcome int
+
+const (
+	agentSigned       agentOutcome = iota
+	agentRefused                   // the agent said no, or failed
+	agentTimedOut                  // the deadline passed; the session is closed
+	agentBadSignature              // signed, and the signature does not verify
+)
+
+// sign asks for one signature by deadline. The x/crypto client folds a
+// deadline's timeout into a plain error, so a timeout is judged by the
+// clock; the session is closed then, because a half-read reply leaves the
+// connection unusable and a late answer must not be taken.
+func (a *agentSession) sign(key credentials.UnlockKey, deadline time.Time) (*ssh.Signature, agentOutcome, error) {
+	if a.conn == nil {
+		return nil, agentTimedOut, errors.New("the SSH agent connection is closed")
+	}
+	if err := a.conn.SetDeadline(deadline); err != nil {
+		return nil, agentRefused, err
+	}
+	sig, err := credentials.SignUnlockRequest(a.conn, key)
+	if err != nil {
+		if !time.Now().Before(deadline) {
+			a.close()
+			return nil, agentTimedOut, err
+		}
+		return nil, agentRefused, err
+	}
+	return sig, agentSigned, nil
+}
+
+// passphrase asks for one signature and derives the passphrase from it.
+func (a *agentSession) passphrase(key credentials.UnlockKey, deadline time.Time) (string, agentOutcome, error) {
+	sig, out, err := a.sign(key, deadline)
+	if err != nil {
+		return "", out, err
+	}
+	pw, err := credentials.PassphraseFromSignature(key, sig)
+	if err != nil {
+		return "", agentBadSignature, err
+	}
+	return pw, agentSigned, nil
+}
+
+// keyWords names a key with the agent's comment when there is one, as the
+// lines that have just asked the agent print it.
+func keyWords(key credentials.UnlockKey, comment string) string {
+	if comment == "" {
+		return key.Fingerprint()
+	}
+	return key.Fingerprint() + " " + outsideText(comment)
+}
+
+// unlockNoteEdit is what an identity write does to the file's unlock_key:
+// leave it byte-for-byte alone, set it, or remove it. It rides the same
+// mutation as the identity, so the passphrase and the note naming where it
+// comes from never land in different writes.
+type unlockNoteEdit struct {
+	op  unlockNoteOp
+	key credentials.UnlockKey
+}
+
+type unlockNoteOp int
+
+const (
+	unlockNoteKeep unlockNoteOp = iota
+	unlockNoteSet
+	unlockNoteRemove
+)
+
+func (e unlockNoteEdit) apply(doc *tomldoc.Doc) error {
+	switch e.op {
+	case unlockNoteSet:
+		return doc.SetKey(credentialsTable, config.UnlockKeyField, strconv.Quote(e.key.String()))
+	case unlockNoteRemove:
+		return doc.RemoveKey(credentialsTable, config.UnlockKeyField)
+	}
+	return nil
+}
+
+// unlockKeyRepair is the repair a malformed or stale note names, spelled
+// for the file it sits in.
+func unlockKeyRepair(file string) string {
+	if config.CredentialRepair(file, "") == config.TemplateCredentialRepair {
+		return config.TemplateCredentialRepair
+	}
+	return fmt.Sprintf("%s, or %s", config.CredentialRepair(file, "unlock-key unset"), config.CredentialRepair(file, "unlock-key set '<public key>'"))
+}
+
+// unlockKeyDiagnosticLine is a malformed note's carried diagnostic with its
+// repair.
+func unlockKeyDiagnosticLine(file, diag string) string {
+	return diag + " — repair: " + unlockKeyRepair(file)
+}
+
+// unlockKeyWholeFileDisclosure is unlock-key set's warning for a layer or
+// the global config: the value-write disclosures speak of changing a value,
+// and this changes how every credential in the file opens.
+func unlockKeyWholeFileDisclosure(t credTarget) string {
+	switch {
+	case t.file == "default":
+		return fmt.Sprintf("this changes how the whole global config (%s) unlocks — every project on this machine takes its credentials", t.path)
+	case t.file != "project":
+		return fmt.Sprintf("this changes how the whole %s (%s) unlocks, for every project extending it", t.label, t.path)
+	}
+	return ""
+}
+
+// checkUnlockKey is the check every write that locks a file to a key makes
+// first: the agent holds it, it signs the same way twice, and the signature
+// verifies. Returns the derived passphrase. Two approvals on an agent that
+// prompts per request; the help says so.
+func checkUnlockKey(s Streams, sess *agentSession, key credentials.UnlockKey) (string, error) {
+	comment, ok := sess.holds(key)
+	if !ok {
+		return "", fmt.Errorf("SSH unlock key %s is not in your agent — add it (ssh-add, or your password manager's SSH agent) and run this again; nothing was written", key.Fingerprint())
+	}
+	dataf(s.Err, "byre: asking your SSH agent to sign twice with key %s, to check it signs the same way each time (Ctrl-C stops; nothing is written until both are in).\n", escaped(keyWords(key, comment)))
+	deadline := time.Now().Add(agentSignBound)
+	first, out, err := sess.sign(key, deadline)
+	if err != nil {
+		return "", agentVerbFailure(key, out, err)
+	}
+	deadline = time.Now().Add(agentSignBound)
+	second, out, err := sess.sign(key, deadline)
+	if err != nil {
+		return "", agentVerbFailure(key, out, err)
+	}
+	if string(first.Blob) != string(second.Blob) || first.Format != second.Format {
+		return "", fmt.Errorf("SSH key %s signed the same request two different ways — %s; nothing was written", key.Fingerprint(), UnlockKeyNotRepeatable)
+	}
+	pw, err := credentials.PassphraseFromSignature(key, first)
+	if err != nil {
+		return "", agentVerbFailure(key, agentBadSignature, err)
+	}
+	return pw, nil
+}
+
+// UnlockKeyNotRepeatable is the stable fragment of the refusal of a key
+// whose signatures differ: such a key cannot produce a passphrase.
+const UnlockKeyNotRepeatable = "a key that does not sign the same way every time cannot produce a passphrase"
+
+// agentFailure names a failed signature request.
+func agentFailure(key credentials.UnlockKey, out agentOutcome, err error) error {
+	switch out {
+	case agentTimedOut:
+		return fmt.Errorf("the SSH agent did not answer for key %s within %s", key.Fingerprint(), agentSignBound)
+	case agentBadSignature:
+		return fmt.Errorf("the SSH agent returned a signature for key %s that does not verify — the agent is at fault", key.Fingerprint())
+	}
+	return fmt.Errorf("the SSH agent refused to sign with key %s (%v)", key.Fingerprint(), err)
+}
+
+// agentVerbFailure is a failed signature at a writing verb: nothing is
+// written.
+func agentVerbFailure(key credentials.UnlockKey, out agentOutcome, err error) error {
+	return fmt.Errorf("%w — nothing was written", agentFailure(key, out, err))
+}
+
+// CredentialsUnlockKeySet implements `byre credentials unlock-key set <public
+// key>`: make the file's passphrase the one the key produces, and record the
+// key in the file so byre knows which to ask. The identity does not change,
+// so every value row stays byte-identical.
+func CredentialsUnlockKeySet(s Streams, projectDir string, keyArgs []string, global bool, layer string) error {
+	key, err := credentials.ParsePastedUnlockKey(keyArgs)
+	if err != nil {
+		return err
+	}
+	t, err := credentialTarget(projectDir, global, layer)
+	if err != nil {
+		return err
+	}
+	f, err := readCredTarget(t)
+	if err != nil {
+		return err
+	}
+	if !f.hasBlock {
+		return fmt.Errorf("%s (%s) has no [credentials] block yet — set its first credential locked to the key instead: %s", t.label, t.path,
+			config.CredentialRepair(t.file, "set KEY --unlock-key '<public key>'"))
+	}
+	fmt.Fprintf(s.Err, "byre: %s\n", credentials.DedicatedKeySentence)
+	if d := unlockKeyWholeFileDisclosure(t); d != "" {
+		dataf(s.Err, "byre: %s\n", d)
+	}
+	sess, err := openAgentSession()
+	if err != nil {
+		return fmt.Errorf("%v — nothing was written", err)
+	}
+	defer sess.close()
+	derived, err := checkUnlockKey(s, sess, key)
+	if err != nil {
+		return err
+	}
+
+	// The file's CURRENT passphrase, first that opens it: the one just
+	// derived (the file may already be locked to it with the note missing or
+	// wrong -- the way back after unset), the one the key the file names now
+	// produces, then a prompt.
+	id, err := credentials.UnwrapIdentity(f.block.Identity, derived)
+	if err != nil && !errors.Is(err, credentials.ErrBadPassphrase) {
+		return fmt.Errorf("%s (%s): %w — nothing was written", t.label, t.path, err)
+	}
+	lockedToKey := err == nil
+	if lockedToKey && f.block.HasUnlockKey && f.block.UnlockKey.Equal(key) && f.block.UnlockKeyRaw == key.String() {
+		dataf(s.Err, "byre: the %s (%s) already unlocks with SSH key %s — nothing to write.\n", t.label, t.path, key.Fingerprint())
+		return nil
+	}
+	if !lockedToKey {
+		if id, err = currentIdentityForUnlockKeySet(s, t, f, sess, key); err != nil {
+			return err
+		}
+	}
+	var wrapped []byte
+	if !lockedToKey {
+		if wrapped, err = id.Rewrap(derived); err != nil {
+			return err
+		}
+	}
+	if _, err := writeRekeyedBlock(s, t, f, id.Recipient(), wrapped, unlockNoteEdit{op: unlockNoteSet, key: key}); err != nil {
+		return err
+	}
+	dataf(s.Err, "byre: the %s (%s) now unlocks with SSH key %s. The identity is unchanged, so every value row is untouched.\n", t.label, t.path, key.Fingerprint())
+	fmt.Fprintf(s.Err, "byre: %s\n", credentials.SaveUnlockPassphraseInstruction(config.CredentialRepair(t.file, "unlock-key show")))
+	if f.block.HasUnlockKey && !f.block.UnlockKey.Equal(key) {
+		dataf(s.Err, "byre: this replaced SSH key %s. If that key may have leaked together with a copy of this file, changing the key is not enough: the identity is unchanged, so the old copy still opens with the old passphrase and decrypts values added later. Change the credentials at their issuer, remove the rows and the [credentials] block, and set them again.\n", f.block.UnlockKey.Fingerprint())
+	}
+	return nil
+}
+
+// currentIdentityForUnlockKeySet is set's step after the derived passphrase
+// did not open the file: the passphrase from the key the file names now, if
+// the agent holds it, else a prompt. A wrong derived passphrase is not an
+// error -- it is the stale note this command repairs -- so it is said before
+// the prompt rather than refused.
+func currentIdentityForUnlockKeySet(s Streams, t credTarget, f credFile, sess *agentSession, key credentials.UnlockKey) (*credentials.Identity, error) {
+	if f.block.HasUnlockKey && !f.block.UnlockKey.Equal(key) {
+		old := f.block.UnlockKey
+		if comment, ok := sess.holds(old); ok {
+			dataf(s.Err, "byre: asking your SSH agent for the current passphrase (key %s, named by this file; Ctrl-C stops).\n", escaped(keyWords(old, comment)))
+			pw, out, err := sess.passphrase(old, time.Now().Add(agentSignBound))
+			if err == nil {
+				id, uerr := credentials.UnwrapIdentity(f.block.Identity, pw)
+				if uerr == nil {
+					return id, nil
+				}
+				if !errors.Is(uerr, credentials.ErrBadPassphrase) {
+					return nil, fmt.Errorf("%s (%s): %w — nothing was written", t.label, t.path, uerr)
+				}
+				dataf(s.Err, "byre: the passphrase SSH key %s produces does not open this file — the note naming it is stale.\n", old.Fingerprint())
+			} else {
+				dataf(s.Err, "byre: %v\n", agentFailure(old, out, err))
+			}
+		} else {
+			dataf(s.Err, "byre: SSH key %s, which this file names, is not in your agent.\n", old.Fingerprint())
+		}
+	}
+	if f.block.HasUnlockKey && f.block.UnlockKey.Equal(key) {
+		dataf(s.Err, "byre: the passphrase SSH key %s produces does not open this file, though the file names it — its passphrase was changed another way; this repairs the note.\n", key.Fingerprint())
+	}
+	if f.block.UnlockKeyDiagnostic != "" {
+		dataf(s.Err, "byre: %s\n", f.block.UnlockKeyDiagnostic)
+	}
+	if !s.TTY {
+		return nil, fmt.Errorf("%s (%s) needs its current passphrase, and there is no terminal to prompt on — nothing was written", t.label, t.path)
+	}
+	cur, err := readPassphrase(s.Err, "current passphrase for "+t.label+": ")
+	if err != nil {
+		return nil, err
+	}
+	id, err := credentials.UnwrapIdentity(f.block.Identity, cur)
+	if err != nil {
+		if errors.Is(err, credentials.ErrBadPassphrase) {
+			return nil, fmt.Errorf("%s (%s): wrong passphrase — nothing was written", t.label, t.path)
+		}
+		return nil, fmt.Errorf("%s (%s): %w — nothing was written", t.label, t.path, err)
+	}
+	return id, nil
+}
+
+// CredentialsUnlockKeyUnset implements `byre credentials unlock-key unset`:
+// remove the note. The passphrase is unchanged; byre just stops asking the
+// agent for it. Also the repair for a malformed unlock_key.
+func CredentialsUnlockKeyUnset(s Streams, projectDir string, global bool, layer string) error {
+	t, err := credentialTarget(projectDir, global, layer)
+	if err != nil {
+		return err
+	}
+	f, err := readCredTarget(t)
+	if err != nil {
+		return err
+	}
+	if !f.hasBlock {
+		dataf(s.Err, "byre: the %s (%s) has no [credentials] block — nothing to unset.\n", t.label, t.path)
+		return nil
+	}
+	if !f.block.UnlockKeyPresent {
+		dataf(s.Err, "byre: the %s (%s) names no SSH unlock key — nothing to unset.\n", t.label, t.path)
+		return nil
+	}
+	if _, err := writeCredTarget(s, t, f, unlockNoteEdit{op: unlockNoteRemove}.apply); err != nil {
+		return err
+	}
+	dataf(s.Err, "byre: removed the SSH unlock key from the %s (%s). Its passphrase is unchanged and still opens the file when pasted at the prompt; %s with the same key brings the note back, and %s changes the passphrase.\n",
+		t.label, t.path, escaped(config.CredentialRepair(t.file, "unlock-key set '<public key>'")), escaped(config.CredentialRepair(t.file, "rekey")))
+	return nil
+}
+
+// UnlockKeyShowSecretWarning is said beside every passphrase show prints.
+const UnlockKeyShowSecretWarning = "this is the passphrase of every file locked to this SSH key, and it opens them on any machine — do not run this where output is logged or recorded"
+
+// CredentialsUnlockKeyShow implements `byre credentials unlock-key show`:
+// print the file's passphrase, for saving where no agent will be (a phone).
+// It checks the passphrase opens this file before printing anything; any
+// other outcome prints nothing on stdout.
+func CredentialsUnlockKeyShow(s Streams, projectDir string, global bool, layer string) error {
+	t, err := credentialTarget(projectDir, global, layer)
+	if err != nil {
+		return err
+	}
+	f, err := readCredTarget(t)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !f.hasBlock:
+		return fmt.Errorf("%s (%s) has no [credentials] block — there is no passphrase to show", t.label, t.path)
+	case !f.block.UnlockKeyPresent:
+		return fmt.Errorf("%s (%s) names no SSH unlock key — its passphrase is a typed one, which byre cannot show", t.label, t.path)
+	case !f.block.HasUnlockKey:
+		return errors.New(unlockKeyDiagnosticLine(t.file, f.block.UnlockKeyDiagnostic))
+	}
+	key := f.block.UnlockKey
+	sess, err := openAgentSession()
+	if err != nil {
+		return err
+	}
+	defer sess.close()
+	comment, ok := sess.holds(key)
+	if !ok {
+		return fmt.Errorf("SSH unlock key %s (named by the %s) is not in your agent", key.Fingerprint(), t.label)
+	}
+	dataf(s.Err, "byre: asking your SSH agent for the passphrase (key %s; Ctrl-C stops).\n", escaped(keyWords(key, comment)))
+	pw, out, err := sess.passphrase(key, time.Now().Add(agentSignBound))
+	if err != nil {
+		return agentFailure(key, out, err)
+	}
+	if _, err := credentials.UnwrapIdentity(f.block.Identity, pw); err != nil {
+		if errors.Is(err, credentials.ErrBadPassphrase) {
+			return fmt.Errorf("the passphrase SSH key %s produces does not open the %s (%s) — its note is stale, so nothing is shown; %s", key.Fingerprint(), t.label, t.path, unlockKeyRepair(t.file))
+		}
+		return fmt.Errorf("%s (%s): %w", t.label, t.path, err)
+	}
+	fmt.Fprintf(s.Err, "byre: %s.\n", UnlockKeyShowSecretWarning)
+	fmt.Fprintln(s.Out, pw)
+	return nil
+}
+
+// unlockKeyHolder is one config file `unlock-key where` inspected.
+type unlockKeyHolder struct {
+	label, path string
+	raw         []byte
+	readErr     error
+}
+
+// CredentialsUnlockKeyWhere implements `byre credentials unlock-key where
+// [<public key>]`: every config file on this machine that names a key -- the
+// global file, every layer, every stored project, and templates carrying a
+// block. Read only; it asks the agent nothing. A file byre could not read is
+// listed as such, never skipped: after a leak a file byre cannot read is one
+// the user must look at.
+func CredentialsUnlockKeyWhere(s Streams, keyArgs []string) error {
+	var filter *credentials.UnlockKey
+	if len(keyArgs) > 0 {
+		k, err := credentials.ParsePastedUnlockKey(keyArgs)
+		if err != nil {
+			return err
+		}
+		filter = &k
+	}
+	home, err := project.Home()
+	if err != nil {
+		return err
+	}
+	listed := 0
+	for _, h := range unlockKeyHolders(home) {
+		if h.readErr != nil {
+			dataf(s.Out, "%s\t%s\tcould not inspect: %v\n", h.label, h.path, h.readErr)
+			listed++
+			continue
+		}
+		b, has, err := config.ParseCredentialsBlock(h.raw)
+		switch {
+		case err != nil:
+			dataf(s.Out, "%s\t%s\tcannot read its [credentials] block: %v\n", h.label, h.path, err)
+			listed++
+		case !has || !b.UnlockKeyPresent:
+		case !b.HasUnlockKey:
+			dataf(s.Out, "%s\t%s\t%s\n", h.label, h.path, b.UnlockKeyDiagnostic)
+			listed++
+		case filter == nil || filter.Equal(b.UnlockKey):
+			dataf(s.Out, "%s\t%s\t%s\n", h.label, h.path, b.UnlockKey.Fingerprint())
+			listed++
+		}
+	}
+	if listed == 0 {
+		if filter != nil {
+			dataf(s.Out, "no config file on this machine names SSH key %s.\n", filter.Fingerprint())
+		} else {
+			fmt.Fprintln(s.Out, "no config file on this machine names an SSH unlock key.")
+		}
+	}
+	return nil
+}
+
+// unlockKeyHolders is every config file a launch on this machine could
+// load: the global file, every layer directory (a symlinked one included,
+// since loading a layer follows the link where ListLayers does not), every
+// stored project, and the catalog's templates.
+func unlockKeyHolders(home string) []unlockKeyHolder {
+	var out []unlockKeyHolder
+	read := func(label, path string, follow bool) {
+		raw, err := hostopen.ReadFileBounded(path, follow, config.MaxConfigBytes)
+		if errors.Is(err, fs.ErrNotExist) {
+			return
+		}
+		out = append(out, unlockKeyHolder{label: label, path: path, raw: raw, readErr: err})
+	}
+	read("global config", filepath.Join(home, "default.config"), true)
+
+	layersDir := config.LayersDir(home)
+	if entries, err := hostopen.PlainReadDir(layersDir, hostopen.StoreOwned); err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			out = append(out, unlockKeyHolder{label: "layers", path: layersDir, readErr: err})
+		}
+	} else {
+		for _, e := range entries {
+			name := e.Name()
+			path := filepath.Join(layersDir, name, config.LayerConfigName)
+			switch {
+			case e.IsDir():
+				read("layer "+name, path, true)
+			case e.Type()&fs.ModeSymlink != 0:
+				// A layer a launch follows the link to. One whose target
+				// cannot be read is listed, since a launch could still try it.
+				raw, err := hostopen.ReadFileBounded(path, true, config.MaxConfigBytes)
+				out = append(out, unlockKeyHolder{label: "layer " + name, path: path, raw: raw, readErr: err})
+			}
+		}
+	}
+
+	if ids, err := knownProjectIDs(home); err != nil {
+		out = append(out, unlockKeyHolder{label: "projects", path: filepath.Join(home, "projects"), readErr: err})
+	} else {
+		for _, id := range ids {
+			// follow=false: the store project dir is what --self-edit mounts.
+			read("project "+id, filepath.Join(home, "projects", id, config.ProjectConfigName), false)
+		}
+	}
+
+	if cat, err := builtins.LoadCatalogRaw(home); err == nil && cat != nil {
+		for _, ent := range cat.ListLoadable(packages.KindTemplate) {
+			raw, err := ent.ReadPrimary()
+			path := "(bundled)"
+			if ent.Dir != "" {
+				path = filepath.Join(ent.Dir, ent.Primary)
+			}
+			out = append(out, unlockKeyHolder{label: "template " + ent.ID, path: path, raw: raw, readErr: err})
+		}
+	}
+	return out
+}
+
+// credentialUnlockNote is what one cascade file's block says today about how
+// it unlocks: by a typed passphrase, by naming an SSH key, or a diagnostic.
+// It is what the file SAYS -- the note is not checked until an unlock.
+type credentialUnlockNote struct {
+	File string // cascade label
+	// Unlock is "passphrase" or "ssh-key"; empty with Error set.
+	Unlock string
+	Key    string // the fingerprint, for "ssh-key"
+	Error  string // a block that does not parse, or a malformed note
+}
+
+const (
+	unlockByPassphrase = "passphrase"
+	unlockBySSHKey     = "ssh-key"
+)
+
+// credentialUnlockNotes walks every cascade file that carries a block,
+// contributing a row or not. EncryptedRows cannot answer this: it skips a
+// file with no winning row and fails the whole cascade on one bad block.
+func credentialUnlockNotes(files []config.CascadeFile) []credentialUnlockNote {
+	var out []credentialUnlockNote
+	for _, f := range files {
+		b, has, err := config.ParseCredentialsBlock(f.Raw)
+		switch {
+		case err != nil:
+			out = append(out, credentialUnlockNote{File: f.Label, Error: "cannot read its [credentials] block: " + err.Error()})
+		case !has:
+		case b.HasUnlockKey:
+			out = append(out, credentialUnlockNote{File: f.Label, Unlock: unlockBySSHKey, Key: b.UnlockKey.Fingerprint()})
+		case b.UnlockKeyDiagnostic != "":
+			out = append(out, credentialUnlockNote{File: f.Label, Error: unlockKeyDiagnosticLine(f.Label, b.UnlockKeyDiagnostic)})
+		default:
+			out = append(out, credentialUnlockNote{File: f.Label, Unlock: unlockByPassphrase})
+		}
+	}
+	return out
+}
+
+// words renders the note the way `credentials list` and status speak it.
+func (n credentialUnlockNote) words() string {
+	switch {
+	case n.Error != "":
+		return n.Error
+	case n.Unlock == unlockBySSHKey:
+		return "names SSH key " + n.Key
+	}
+	return "passphrase"
+}
+
+// unlockKeyAbove is the key a new identity in t is offered: the nearest
+// file ABOVE t that names one. "Above" is the files that apply before it --
+// for a project config the global file and the layers and template it uses,
+// for a layer the global file. None of those can be written from inside a
+// box, whereas a project config can be under --self-edit, so a key named
+// only in the file itself is never offered and a box cannot plant one.
+func unlockKeyAbove(t credTarget) (credentials.UnlockKey, string, bool) {
+	if t.above == nil {
+		return credentials.UnlockKey{}, "", false
+	}
+	files := t.above()
+	for i := len(files) - 1; i >= 0; i-- {
+		b, has, err := config.ParseCredentialsBlock(files[i].Raw)
+		if err != nil || !has || !b.HasUnlockKey {
+			continue
+		}
+		name := credentialDisplay(files[i].Label)
+		if files[i].Path != "" {
+			name += " (" + files[i].Path + ")"
+		}
+		return b.UnlockKey, name, true
+	}
+	return credentials.UnlockKey{}, "", false
+}
+
+// mintUnlockKeyIdentity is the first-credential path with an SSH unlock key:
+// the identity is minted under the passphrase the key produces, after the
+// same check unlock-key set makes. Returns the wrapped identity and its
+// recipient.
+func mintUnlockKeyIdentity(s Streams, t credTarget, key credentials.UnlockKey) ([]byte, string, error) {
+	fmt.Fprintf(s.Err, "byre: %s\n", credentials.DedicatedKeySentence)
+	sess, err := openAgentSession()
+	if err != nil {
+		return nil, "", fmt.Errorf("%v — nothing was written", err)
+	}
+	defer sess.close()
+	pw, err := checkUnlockKey(s, sess, key)
+	if err != nil {
+		return nil, "", err
+	}
+	return credentials.NewIdentity(pw)
+}

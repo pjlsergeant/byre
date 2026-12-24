@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/pjlsergeant/byre/internal/commands"
+	"github.com/pjlsergeant/byre/internal/credentials"
 	"github.com/pjlsergeant/byre/internal/deliver"
 	"github.com/pjlsergeant/byre/internal/iconletters"
 	"github.com/pjlsergeant/byre/internal/packages"
@@ -845,13 +846,13 @@ func credentialsCmd(dir string, s commands.Streams) *cobra.Command {
 		Short: "Manage credentials (age-encrypted rows in a project, layer, or global config, delivered per launch after unlock).",
 		Long: `Manage credentials: age-encrypted env_from_host rows in one config file,
 delivered to the box per launch after that file's passphrase unlocks them.
-set, unset and rekey write this project's config, a named layer with
---layer <name>, or the global config with --global (every project on this
-machine takes a global credential, and every launch asks for its
+set, unset, rekey and unlock-key write this project's config, a named layer
+with --layer <name>, or the global config with --global (every project on
+this machine takes a global credential, and every launch asks for its
 passphrase). list shows the whole cascade.`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return usageError("usage: byre credentials set|unset|rekey|list")
+			return usageError("usage: byre credentials set|unset|rekey|unlock-key|list")
 		},
 	}
 	// --global and --layer name two different files. Refused here, as usage,
@@ -863,6 +864,7 @@ passphrase). list shows the whole cascade.`,
 		return nil
 	}
 	var setFile, setGlobal, setLayer = false, false, ""
+	var setUnlockKey string
 	set := &cobra.Command{
 		Use:   "set KEY",
 		Short: "Store a value under KEY: single-line masked terminal prompt, or whole piped stdin (including multiline file values). Never an argument.",
@@ -881,18 +883,27 @@ its path; without it the value is exported as KEY itself.
 
 --global writes the global config instead: every project on this machine
 takes the value, and every launch on this machine asks for that file's
-passphrase.`,
-		Args: exactArgsU(1, "credentials set KEY [--file] [--global | --layer <name>]"),
+passphrase.
+
+--unlock-key '<public key>' locks a file's FIRST credential to an SSH
+unlock key instead of a typed passphrase (see 'byre credentials unlock-key').
+Where a file above this one already names a key, the terminal prompt offers
+it.`,
+		Args: exactArgsU(1, "credentials set KEY [--file] [--unlock-key '<public key>'] [--global | --layer <name>]"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := oneFile(cmd, setGlobal, setLayer); err != nil {
 				return err
 			}
-			return commands.CredentialsSet(s, dir, args[0], setFile, setGlobal, setLayer)
+			if cmd.Flags().Changed("unlock-key") && strings.TrimSpace(setUnlockKey) == "" {
+				return usageError(cmd.CommandPath() + ": --unlock-key: blank value — paste the ssh-ed25519 public key line")
+			}
+			return commands.CredentialsSetWithUnlockKey(s, dir, args[0], setFile, setGlobal, setLayer, setUnlockKey)
 		},
 	}
 	set.Flags().BoolVar(&setFile, "file", false, "deliver the value as a file on the session tmpfs; KEY carries the path")
 	set.Flags().BoolVar(&setGlobal, "global", false, "write to your global config (~/.byre/default.config) instead (every project on this machine takes the value)")
 	set.Flags().StringVar(&setLayer, "layer", "", "write to a named layer instead of this project's config (every project extending it takes the value)")
+	set.Flags().StringVar(&setUnlockKey, "unlock-key", "", "on a file's first credential: lock it to this SSH unlock key (the quoted ssh-ed25519 public key line) instead of a typed passphrase")
 	var unsetGlobal bool
 	var unsetLayer string
 	unset := &cobra.Command{
@@ -932,6 +943,7 @@ identity itself does not rotate, so every value row stays byte-identical.`,
 		set,
 		unset,
 		rekey,
+		unlockKeyCmd(dir, s, oneFile),
 		&cobra.Command{
 			Use:   "list",
 			Short: "Show this cascade's credential rows: key, kind, source file. Values render nowhere.",
@@ -942,6 +954,116 @@ identity itself does not rotate, so every value row stays byte-identical.`,
 		},
 	)
 	return creds
+}
+
+// unlockKeyCmd is `byre credentials unlock-key`: an SSH key whose agent
+// signature produces a file's passphrase.
+func unlockKeyCmd(dir string, s commands.Streams, oneFile func(*cobra.Command, bool, string) error) *cobra.Command {
+	uk := &cobra.Command{
+		Use:   "unlock-key",
+		Short: "Unlock a config file's credentials with an SSH key in your agent instead of a typed passphrase.",
+		Long: `An SSH unlock key produces a config file's credentials passphrase: byre asks
+your SSH agent to sign a fixed request with one Ed25519 key and turns the
+signature into a long passphrase. Same key, same passphrase, every time. The
+file still has one lock, that passphrase: where no agent is reachable, paste
+it at the prompt (unlock-key show prints it, for saving in a password
+manager).
+
+` + credentials.DedicatedKeySentence + `
+
+set, unset and show take --global or --layer <name>, as the other
+credentials verbs do; where takes neither.`,
+		Args: cobra.ArbitraryArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return usageError("usage: byre credentials unlock-key set|unset|show|where")
+		},
+	}
+	var setGlobal, unsetGlobal, showGlobal bool
+	var setLayer, unsetLayer, showLayer string
+	set := &cobra.Command{
+		Use:   "set <public key>",
+		Short: "Make one config file's passphrase the one an SSH key produces (the identity is unchanged).",
+		Long: `Make one config file's credentials passphrase the one an Ed25519 SSH key
+produces, and record the key in the file (unlock_key) so byre knows which to
+ask. Paste the public key as 'ssh-add -L' prints it, quoted or bare; the
+comment is dropped.
+
+byre asks your agent to sign twice, to check the key signs the same way each
+time -- two approvals on an agent that asks per request. It then needs the
+file's current passphrase: the key's own (if the file is already locked to
+it), the one the key the file names now produces, or a prompt. The identity
+does not change, so every value row stays byte-identical.
+
+` + credentials.DedicatedKeySentence,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) < 1 || len(args) > 3 {
+				return usageError("usage: byre credentials unlock-key set '<public key>' [--global | --layer <name>]")
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := oneFile(cmd, setGlobal, setLayer); err != nil {
+				return err
+			}
+			return commands.CredentialsUnlockKeySet(s, dir, args, setGlobal, setLayer)
+		},
+	}
+	set.Flags().BoolVar(&setGlobal, "global", false, "lock your global config (~/.byre/default.config) instead (every project on this machine takes its credentials)")
+	set.Flags().StringVar(&setLayer, "layer", "", "lock a named layer instead of this project's config (every project extending it takes its credentials)")
+	unset := &cobra.Command{
+		Use:   "unset",
+		Short: "Stop asking the SSH agent for one config file's passphrase (the passphrase is unchanged).",
+		Long: `Remove the file's unlock_key. The passphrase is unchanged and still opens
+the file when pasted at the prompt; 'unlock-key set' with the same key brings
+the note back, and 'rekey' changes the passphrase. Also the repair for a
+malformed unlock_key.`,
+		Args: noArgsU,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := oneFile(cmd, unsetGlobal, unsetLayer); err != nil {
+				return err
+			}
+			return commands.CredentialsUnlockKeyUnset(s, dir, unsetGlobal, unsetLayer)
+		},
+	}
+	unset.Flags().BoolVar(&unsetGlobal, "global", false, "unset your global config's unlock key (~/.byre/default.config) instead")
+	unset.Flags().StringVar(&unsetLayer, "layer", "", "unset a named layer's unlock key instead of this project's config")
+	show := &cobra.Command{
+		Use:   "show",
+		Short: "Print the passphrase an SSH unlock key produces for one config file, for saving in a password manager.",
+		Long: `Ask your SSH agent for the file's passphrase, check that it opens the file,
+and print it on stdout. That is the way in where there is no agent. What it
+prints is a secret that opens every file locked to that key: do not run it
+where output is logged or recorded. Anything but success prints nothing on
+stdout and exits 1.`,
+		Args: noArgsU,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := oneFile(cmd, showGlobal, showLayer); err != nil {
+				return err
+			}
+			return commands.CredentialsUnlockKeyShow(s, dir, showGlobal, showLayer)
+		},
+	}
+	show.Flags().BoolVar(&showGlobal, "global", false, "show your global config's passphrase (~/.byre/default.config) instead")
+	show.Flags().StringVar(&showLayer, "layer", "", "show a named layer's passphrase instead of this project's config")
+	where := &cobra.Command{
+		Use:   "where [<public key>]",
+		Short: "List every config file on this machine that names an SSH unlock key (read-only).",
+		Long: `List the global config, every layer, every stored project's config, and
+templates that name an SSH unlock key: label, path, and the key's
+fingerprint. With a public key, only the files naming that key. A file byre
+cannot read is listed as such. Asks the agent nothing.`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 3 {
+				return usageError("usage: byre credentials unlock-key where ['<public key>']")
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return commands.CredentialsUnlockKeyWhere(s, args)
+		},
+	}
+	uk.AddCommand(set, unset, show, where)
+	return uk
 }
 
 // packageCmd builds one package-noun subtree (skill or template): the verbs

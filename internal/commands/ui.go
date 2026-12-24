@@ -57,6 +57,13 @@ func warnRootlessPodman(w io.Writer, r sessionRunner) {
 // would otherwise lose every answer after the first inside a discarded
 // bufio buffer — the same trap onboarding's shared-reader rule guards.
 func confirmed(w io.Writer, stdin io.Reader, prompt string) bool {
+	return confirmedDefault(w, stdin, prompt, false)
+}
+
+// confirmedDefault is confirmed with Enter taking def -- for the [Y/n]
+// offers, where Enter accepts. EOF still declines: exhausted input is no
+// answer at all.
+func confirmedDefault(w io.Writer, stdin io.Reader, prompt string, def bool) bool {
 	for {
 		fmt.Fprint(w, prompt)
 		var line []byte
@@ -78,13 +85,19 @@ func confirmed(w io.Writer, stdin io.Reader, prompt string) bool {
 		switch onboard.ClassifyAnswer(string(line)) {
 		case onboard.AnswerYes:
 			return true
-		case onboard.AnswerNo, onboard.AnswerDefault:
+		case onboard.AnswerNo:
 			return false
+		case onboard.AnswerDefault:
+			return def && !eof
 		}
 		if eof {
 			return false
 		}
-		fmt.Fprintln(w, "unrecognized — y, n, or Enter for No.")
+		if def {
+			fmt.Fprintln(w, "unrecognized — y, n, or Enter for Yes.")
+		} else {
+			fmt.Fprintln(w, "unrecognized — y, n, or Enter for No.")
+		}
 	}
 }
 

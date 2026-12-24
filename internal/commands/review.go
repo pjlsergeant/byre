@@ -371,15 +371,54 @@ func credentialReviewLines(subject string, store, content []byte) []grantLine {
 // set afterward answers to the incoming identity's passphrase, not the user's.
 func credentialBlockLine(subject string, before config.CredentialsBlock, hadBefore bool, after config.CredentialsBlock, hasAfter bool) []grantLine {
 	same := string(before.Identity) == string(after.Identity) && before.Recipient == after.Recipient
+	var out []grantLine
 	switch {
 	case hadBefore && hasAfter && !same:
-		return []grantLine{{Text: fmt.Sprintf("this %s replaces the file's credentials identity%s", subject, credentialsIdentityConsequence), Credential: true}}
+		out = append(out, grantLine{Text: fmt.Sprintf("this %s replaces the file's credentials identity%s", subject, credentialsIdentityConsequence), Credential: true})
 	case !hadBefore && hasAfter:
-		return []grantLine{{Text: CredentialsIdentityBroughtLine(subject), Credential: true}}
+		out = append(out, grantLine{Text: CredentialsIdentityBroughtLine(subject), Credential: true})
 	case hadBefore && !hasAfter:
+		// The note goes with the block; the removal line says all of it.
 		return []grantLine{{Text: fmt.Sprintf("this %s removes the file's credentials identity — nothing here can open a credential row afterward; if you didn't do this, reject", subject), Credential: true}}
 	}
-	return nil
+	if hasAfter {
+		if l, ok := unlockKeyReviewLine(subject, before, hadBefore, after); ok {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// unlockKeyReviewLine names unlock_key appearing, changing or vanishing,
+// compared by the value each file holds. The note decides which SSH key
+// byre asks for this file's passphrase -- and so what an approval in the
+// user's agent opens -- which nothing else in the review shows. A malformed
+// note that is the same on both sides is not a change.
+func unlockKeyReviewLine(subject string, before config.CredentialsBlock, hadBefore bool, after config.CredentialsBlock) (grantLine, bool) {
+	had := hadBefore && before.UnlockKeyPresent
+	has := after.UnlockKeyPresent
+	if had == has && (!has || before.UnlockKeyRaw == after.UnlockKeyRaw) {
+		return grantLine{}, false
+	}
+	var text string
+	switch {
+	case !had:
+		text = fmt.Sprintf("this %s makes the file's credentials unlock with SSH key %s — an approval for that key in your SSH agent opens them", subject, unlockKeyReviewName(after))
+	case !has:
+		text = fmt.Sprintf("this %s removes the file's SSH unlock key (was %s) — its passphrase is no longer asked of your SSH agent", subject, unlockKeyReviewName(before))
+	default:
+		text = fmt.Sprintf("this %s changes the SSH key the file's credentials unlock with (%s -> %s)", subject, unlockKeyReviewName(before), unlockKeyReviewName(after))
+	}
+	return grantLine{Text: text + "; if you didn't do this, reject", Credential: true}, true
+}
+
+// unlockKeyReviewName is a note as the review names it: the fingerprint, or
+// that it is malformed in place of one.
+func unlockKeyReviewName(b config.CredentialsBlock) string {
+	if b.HasUnlockKey {
+		return b.UnlockKey.Fingerprint()
+	}
+	return "a malformed unlock_key"
 }
 
 // credentialsIdentityConsequence is what an incoming [credentials] identity

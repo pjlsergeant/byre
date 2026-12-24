@@ -549,6 +549,9 @@ func TestCredentialsGlobalAndLayerIsAUsageError(t *testing.T) {
 		{"credentials", "set", "K", "--global", "--layer", "acme"},
 		{"credentials", "unset", "K", "--layer", "acme", "--global"},
 		{"credentials", "rekey", "--global", "--layer", "acme"},
+		{"credentials", "unlock-key", "set", "ssh-ed25519", "AAAA", "--global", "--layer", "acme"},
+		{"credentials", "unlock-key", "unset", "--global", "--layer", "acme"},
+		{"credentials", "unlock-key", "show", "--layer", "acme", "--global"},
 	} {
 		s, _ := testStreams()
 		err := run(recorderApp(map[string]string{}), argv, t.TempDir(), s)
@@ -559,6 +562,40 @@ func TestCredentialsGlobalAndLayerIsAUsageError(t *testing.T) {
 		}
 		if got := string(uerr); !strings.Contains(got, "--global and --layer are different files") {
 			t.Errorf("%v: usage error = %q, want the one-file rule naming both flags", argv, got)
+		}
+	}
+	if entries, err := os.ReadDir(home); err != nil || len(entries) != 0 {
+		t.Fatalf("a usage error must touch no file (home entries %v, err %v)", entries, err)
+	}
+}
+
+// The unlock-key verbs' arity and the blank --unlock-key are usage (exit 2),
+// naming the shape, before any file is read.
+func TestCredentialsUnlockKeyUsageErrors(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("BYRE_HOME", home)
+	for _, tc := range []struct {
+		argv []string
+		want string
+	}{
+		{[]string{"credentials", "unlock-key"}, "usage: byre credentials unlock-key set|unset|show|where"},
+		{[]string{"credentials", "unlock-key", "set"}, "usage: byre credentials unlock-key set '<public key>'"},
+		{[]string{"credentials", "unlock-key", "set", "a", "b", "c", "d"}, "usage: byre credentials unlock-key set '<public key>'"},
+		{[]string{"credentials", "unlock-key", "unset", "x"}, "unexpected arguments"},
+		{[]string{"credentials", "unlock-key", "show", "x"}, "unexpected arguments"},
+		{[]string{"credentials", "unlock-key", "where", "a", "b", "c", "d"}, "usage: byre credentials unlock-key where"},
+		{[]string{"credentials", "unlock-key", "where", "--global"}, "unknown flag: --global"},
+		{[]string{"credentials", "set", "K", "--unlock-key", " "}, "--unlock-key: blank value"},
+	} {
+		s, _ := testStreams()
+		err := run(recorderApp(map[string]string{}), tc.argv, t.TempDir(), s)
+		var uerr usageError
+		if !errors.As(err, &uerr) {
+			t.Errorf("%v: expected usageError (exit 2), got %v", tc.argv, err)
+			continue
+		}
+		if !strings.Contains(string(uerr), tc.want) {
+			t.Errorf("%v: usage error = %q, want %q", tc.argv, string(uerr), tc.want)
 		}
 	}
 	if entries, err := os.ReadDir(home); err != nil || len(entries) != 0 {
