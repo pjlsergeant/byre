@@ -453,7 +453,10 @@ func (m model) viewCredUnlock() string {
 		}
 	}
 	if r, ok := m.unlockRow(); ok {
-		b.WriteString(packages.EscapeTerminal(r.text) + "\n\n")
+		for _, l := range wrapTo(packages.EscapeTerminal(r.text), m.width) {
+			b.WriteString(l + "\n")
+		}
+		b.WriteString("\n")
 	}
 
 	if m.unlock.stage == unlockDone {

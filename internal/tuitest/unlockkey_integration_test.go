@@ -231,8 +231,13 @@ func TestIntegrationTUIUnlockPageSetsAKey(t *testing.T) {
 	if err != nil || !strings.Contains(string(raw), key.String()) {
 		t.Fatalf("unlock_key is not in the file (%v):\n%s", err, raw)
 	}
+	// Back on the list: its footer is what only the list paints (the page
+	// header shows the row's words too), and the row follows the write.
 	e = s.Keys("Enter")
-	s.WaitForAfter(e, configui.UnlockRowKeyPrefix+key.Fingerprint())
+	list := s.WaitForAfter(e, "a add")
+	if !strings.Contains(list, configui.UnlockRowKeyPrefix+key.Fingerprint()) {
+		t.Fatalf("the row did not follow the write:\n%s", list)
+	}
 }
 
 // A layer's first credential, with the global file naming a key: the modal

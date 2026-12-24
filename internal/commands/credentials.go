@@ -144,6 +144,20 @@ func credentialDisplay(label string) string {
 	return strings.Replace(label, ":", " ", 1)
 }
 
+// credentialFileName names a cascade file the way a person reads it -- the
+// same names a credentials verb's target carries ("global config",
+// "project config", "layer acme") -- for the SSH unlock key lines, which
+// name files in sentences rather than in the plan line's list.
+func credentialFileName(label string) string {
+	switch {
+	case label == "default":
+		return "global config"
+	case label == "project":
+		return "project config"
+	}
+	return credentialDisplay(label)
+}
+
 // credentialPlanLine names every contributing file and how many rows it
 // carries, printed BEFORE the first prompt so a user knows how many
 // passphrases they are about to be asked for and why.
@@ -194,7 +208,7 @@ func unlockCredentials(s Streams, mode CredentialMode, groups []config.Credentia
 	// for like any other.
 	for _, g := range groups {
 		if g.Block.UnlockKeyDiagnostic != "" {
-			dataf(s.Err, "byre: %s: %s\n", credentialDisplay(g.Label), unlockKeyDiagnosticLine(g.Label, g.Block.UnlockKeyDiagnostic))
+			dataf(s.Err, "byre: %s: %s\n", credentialFileName(g.Label), unlockKeyDiagnosticLine(g.Label, g.Block.UnlockKeyDiagnostic))
 		}
 	}
 	open := unlockedFiles{}
@@ -714,9 +728,9 @@ func credentialMethodsLine(ms []launchCredentialMethod) string {
 	for _, m := range ms {
 		switch m.Method {
 		case unlockBySSHKey:
-			parts = append(parts, fmt.Sprintf("%s (SSH key %s)", credentialDisplay(m.File), m.Key))
+			parts = append(parts, fmt.Sprintf("%s (SSH key %s)", credentialFileName(m.File), m.Key))
 		default:
-			parts = append(parts, fmt.Sprintf("%s (%s)", credentialDisplay(m.File), m.Method))
+			parts = append(parts, fmt.Sprintf("%s (%s)", credentialFileName(m.File), m.Method))
 		}
 	}
 	return strings.Join(parts, ", ")

@@ -783,7 +783,7 @@ func TestCredentialsListUnlockLines(t *testing.T) {
 	if err := CredentialsList(Streams{Out: &out, Err: &errBuf}, proj); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"default: unlock: passphrase", "project: unlock: names SSH key " + key.Fingerprint()} {
+	for _, want := range []string{"global config: unlock: passphrase", "project config: unlock: names SSH key " + key.Fingerprint()} {
 		if !strings.Contains(errBuf.String(), want) {
 			t.Errorf("list stderr missing %q:\n%s", want, errBuf.String())
 		}

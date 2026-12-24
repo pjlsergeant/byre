@@ -754,7 +754,7 @@ func unlockKeyAbove(t credTarget) (credentials.UnlockKey, string, bool) {
 		if err != nil || !has || !b.HasUnlockKey {
 			continue
 		}
-		name := credentialDisplay(files[i].Label)
+		name := credentialFileName(files[i].Label)
 		if files[i].Path != "" {
 			name += " (" + files[i].Path + ")"
 		}
@@ -835,11 +835,11 @@ func unlockByAgent(s Streams, groups []config.CredentialFile, open unlockedFiles
 		}
 		comment, held := sess.holds(n.key)
 		if !held {
-			dataf(s.Err, "byre: SSH unlock key %s (named by %s) is not in your agent.\n", n.key.Fingerprint(), credentialDisplay(n.by.Label))
+			dataf(s.Err, "byre: SSH unlock key %s (named by %s) is not in your agent.\n", n.key.Fingerprint(), credentialFileName(n.by.Label))
 			continue
 		}
 		dataf(s.Err, "byre: asking your SSH agent for the passphrase (key %s, named by %s; Ctrl-C stops the launch, %s= skips this)\n",
-			escaped(keyWords(n.key, comment)), credentialDisplay(n.by.Label), agentSocketEnv)
+			escaped(keyWords(n.key, comment)), credentialFileName(n.by.Label), agentSocketEnv)
 		pw, out, err := sess.passphrase(n.key, end)
 		switch {
 		case out == agentTimedOut:
@@ -869,14 +869,14 @@ func unlockByAgent(s Streams, groups []config.CredentialFile, open unlockedFiles
 			if comment != "" {
 				by += " (" + outsideText(comment) + ")"
 			}
-			dataf(s.Err, "byre: %s credentials unlocked by SSH key %s\n", credentialDisplay(g.Label), escaped(by))
+			dataf(s.Err, "byre: %s credentials unlocked by SSH key %s\n", credentialFileName(g.Label), escaped(by))
 		}
 		for _, g := range still {
 			if openedAny {
 				// The key's passphrase opened a sibling, so this file's note
 				// is what is wrong: its passphrase was changed another way.
 				dataf(s.Err, "byre: %s names SSH key %s, but that key's passphrase does not open it (its passphrase was changed another way) — %s\n",
-					credentialDisplay(g.Label), n.key.Fingerprint(), escaped(unlockKeyStaleRepair(g.Label)))
+					credentialFileName(g.Label), n.key.Fingerprint(), escaped(unlockKeyStaleRepair(g.Label)))
 				continue
 			}
 			saved := "the passphrase you saved"
@@ -884,7 +884,7 @@ func unlockByAgent(s Streams, groups []config.CredentialFile, open unlockedFiles
 				saved = "the passphrase saved from `" + show + "`"
 			}
 			dataf(s.Err, "byre: the passphrase SSH key %s produces opened nothing that names it (%s): either the notes are wrong, or the agent no longer signs the same way twice — %s is the way in.\n",
-				n.key.Fingerprint(), credentialDisplay(g.Label), saved)
+				n.key.Fingerprint(), credentialFileName(g.Label), saved)
 			break
 		}
 	}

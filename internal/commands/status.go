@@ -1072,7 +1072,7 @@ func statusRowsOf(s statusInfo, tier statusTier) []statusRow {
 		if firstCred {
 			label, firstCred = "Credentials", false
 		}
-		row(label, credentialDisplay(n.File)+" unlock (today): "+n.words())
+		row(label, credentialFileName(n.File)+" unlock (today): "+n.words())
 	}
 
 	// Host-value passthrough (env_from_host, ADR 0026): the one deliberate

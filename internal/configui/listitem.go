@@ -1662,6 +1662,19 @@ func (m model) viewList() string {
 		// BEFORE byre's own styling wraps it -- after, the same strip would
 		// eat the dim codes -- and display-only: r.vals prefills the editor
 		// and must stay raw, or a save would write back a mangled value.
+		if r.kind == rowUnlock {
+			// The one row whose words must be read whole -- a fingerprint,
+			// or a diagnostic naming its repair -- so it wraps rather than
+			// meeting the frame's clip.
+			for j, l := range wrapTo(packages.EscapeTerminal(r.text)+dimStyle.Render(rowAnnotation(r)), m.width-4) {
+				if j == 0 {
+					fmt.Fprintf(&b, "%s\n", cursorLine(i == m.listCur, l))
+				} else {
+					fmt.Fprintf(&b, "    %s\n", l)
+				}
+			}
+			continue
+		}
 		line := packages.EscapeTerminal(r.text)
 		if r.kind == rowRemoved || r.kind == rowStaleMarker || r.kind == rowOffered || r.kind == rowEnvDoc {
 			line = dimStyle.Render(line)

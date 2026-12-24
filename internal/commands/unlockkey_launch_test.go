@@ -76,7 +76,7 @@ func TestDevelopSSHAgentModeLaunchesWithNoTerminal(t *testing.T) {
 		t.Fatalf("ssh-agent launch: %v\n%s", err, errBuf.String())
 	}
 	out := errBuf.String()
-	for _, want := range []string{"unlocking credentials: project (1, SSH key)", "asking your SSH agent for the passphrase", "project credentials unlocked by SSH key " + key.Fingerprint() + " (unlock@test)"} {
+	for _, want := range []string{"unlocking credentials: project (1, SSH key)", "asking your SSH agent for the passphrase", "project config credentials unlocked by SSH key " + key.Fingerprint() + " (unlock@test)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("launch output missing %q:\n%s", want, out)
 		}
@@ -219,7 +219,7 @@ func TestDevelopAsksEachKeyOnce(t *testing.T) {
 	if len(*prompts) != 1 || !strings.Contains((*prompts)[0], "project") {
 		t.Fatalf("the file naming no key must be prompted for, not opened by k1: %v", *prompts)
 	}
-	if strings.Contains(errBuf.String(), "project credentials unlocked by SSH key") {
+	if strings.Contains(errBuf.String(), "project config credentials unlocked by SSH key") {
 		t.Fatalf("a file naming no key was reported opened by a key:\n%s", errBuf.String())
 	}
 
@@ -300,7 +300,7 @@ func TestDevelopStaleNoteWarns(t *testing.T) {
 		if err := develop(launchFake(p), ttyStreams(&errBuf), p, rv, false, CredentialAsk); err != nil {
 			t.Fatalf("%v\n%s", err, errBuf.String())
 		}
-		if !strings.Contains(errBuf.String(), "default names SSH key") || !strings.Contains(errBuf.String(), "byre credentials unlock-key unset --global") {
+		if !strings.Contains(errBuf.String(), "global config names SSH key") || !strings.Contains(errBuf.String(), "byre credentials unlock-key unset --global") {
 			t.Fatalf("want the stale-note warning with the global repair:\n%s", errBuf.String())
 		}
 	})
@@ -473,7 +473,7 @@ func TestStatusCredentialMethodsAndNotes(t *testing.T) {
 	var b bytes.Buffer
 	renderStatusTest(&b, info)
 	page := strings.Join(statusRows(b.String())["Credentials"], "\n")
-	for _, want := range []string{"unlocked at launch by: project (SSH key " + key.Fingerprint() + ")", "default unlock (today): passphrase", "project unlock (today): names SSH key " + key.Fingerprint()} {
+	for _, want := range []string{"unlocked at launch by: project config (SSH key " + key.Fingerprint() + ")", "global config unlock (today): passphrase", "project config unlock (today): names SSH key " + key.Fingerprint()} {
 		if !strings.Contains(page, want) {
 			t.Errorf("status missing %q:\n%s", want, page)
 		}

@@ -1001,7 +1001,7 @@ func CredentialsList(s Streams, projectDir string) error {
 	// on stderr so the rows on stdout keep their shape, and before the rows
 	// are resolved, since one unreadable row must not hide them.
 	for _, n := range credentialUnlockNotes(files) {
-		dataf(s.Err, "byre: %s: unlock: %s\n", credentialDisplay(n.File), n.words())
+		dataf(s.Err, "byre: %s: unlock: %s\n", credentialFileName(n.File), n.words())
 	}
 	groups, gerr := config.EncryptedRows(files)
 	if gerr != nil {
