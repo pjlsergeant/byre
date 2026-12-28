@@ -1,6 +1,6 @@
 # Changes
 
-## unreleased
+## v1.17.0 — 2026-12-29
 
 - **Credentials can unlock with an SSH key instead of a typed
   passphrase.** Name an Ed25519 key from your SSH agent for a config
